@@ -157,3 +157,18 @@ export function readUrl(u) {
   u.pathname = "/from-package";
   return u.href + " " + u.searchParams.get("q");
 }
+
+// Phase 10.5.2: URLPattern inside a package (frozen), and patterns of
+// another compartment.
+const packagePattern = new URLPattern({ pathname: "/books/:id" });
+log("urlpattern: " + [typeof URLPattern, Object.isFrozen(URLPattern.prototype),
+                      packagePattern.test({ pathname: "/books/1" }),
+                      packagePattern.exec({ pathname: "/books/42" }).pathname.groups.id].join(" "));
+
+export function makePattern(init) {
+  return new URLPattern(init);
+}
+
+export function usePattern(pattern) {
+  return pattern.test("https://h/items/x") + " " + pattern.exec("https://h/items/x").pathname.groups.id;
+}
