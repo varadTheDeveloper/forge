@@ -39,6 +39,7 @@
 #include "forge-core/memory/Vector.h"
 #include "runtime/Encoding.h"
 #include "runtime/JsUtil.h"
+#include "runtime/Url.h"
 
 namespace forge::runtime
 {
@@ -70,6 +71,9 @@ const char* const kWebApiGlobalNames[] = {
     "MessageEvent",
     "MessagePort",
     "structuredClone",
+    // Phase 10.5
+    "URL",
+    "URLSearchParams",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);
@@ -82,6 +86,7 @@ using forge::core::String;
 using forge::core::u8;
 using forge::core::Vector;
 namespace encoding = forge::runtime::encoding;
+namespace url = forge::runtime::url;
 
 #include "runtime/WebApis.js.inc"
 
@@ -1429,6 +1434,305 @@ bool NativeQueueTask(JSContext* cx, unsigned argc, JS::Value* vp)
     return true;
 }
 
+// -------------------------------------------------------------------------
+// Phase 10.5: URL and URLSearchParams (runtime/Url.h does the parsing)
+// -------------------------------------------------------------------------
+
+/// The eleven getter values of `record`, in runtime/Url.h's Getter order,
+/// as a new array of strings (all ASCII).
+bool UrlComponents(JSContext* cx, const url::Url& record, JS::MutableHandleValue rval)
+{
+    JS::RootedValueVector values(cx);
+
+    for (Size i = 0; i < url::kGetterCount; ++i)
+    {
+        url::Text text;
+
+        if (!url::Get(record, static_cast<url::Getter>(i), text))
+        {
+            JS_ReportOutOfMemory(cx);
+            return false;
+        }
+
+        JSString* str = NewByteString(cx, text.Data(), text.Size());
+
+        if (!str || !values.append(JS::StringValue(str)))
+        {
+            return false;
+        }
+    }
+
+    JSObject* array = JS::NewArrayObject(cx, values);
+
+    if (!array)
+    {
+        return false;
+    }
+
+    rval.setObject(*array);
+    return true;
+}
+
+/// Parses the string `value` into `record` (against `base` if not null).
+/// False with an exception only when out of memory; `parsed` says whether
+/// it is a valid URL.
+bool ParseUrlString(JSContext* cx, JS::HandleValue value, const url::Url* base, url::Url& record,
+                    bool& parsed)
+{
+    JS::RootedString str(cx, value.toString());
+    Vector<char16_t> units;
+
+    if (!CopyUnits(cx, str, units))
+    {
+        return false;
+    }
+
+    const url::Status status = url::Parse(units.Data(), units.Size(), base, record);
+
+    if (status == url::Status::OutOfMemory)
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+
+    parsed = status == url::Status::Ok;
+    return true;
+}
+
+/// urlParse(input, base) -> the components of the URL, or null if `input`
+/// (or `base`, a string or undefined) is not a valid URL. The script has
+/// made both USVStrings; a lone surrogate would become U+FFFD anyway.
+bool NativeUrlParse(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+
+    if (args.length() < 2 || !args[0].isString() || !(args[1].isString() || args[1].isUndefined()))
+    {
+        return Misuse(cx, "urlParse");
+    }
+
+    url::Url base;
+    bool parsed = true;
+
+    if (args[1].isString() && !ParseUrlString(cx, args[1], nullptr, base, parsed))
+    {
+        return false;
+    }
+
+    url::Url record;
+
+    if (parsed && !ParseUrlString(cx, args[0], args[1].isString() ? &base : nullptr, record, parsed))
+    {
+        return false;
+    }
+
+    if (!parsed)
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    return UrlComponents(cx, record, args.rval());
+}
+
+/// urlSet(href, setter, value) -> the components after the setter
+/// (runtime/Url.h's Setter numbers), or null when the href setter is given
+/// a string that is not a valid URL. `href` is the current href of a URL
+/// object, which always parses back to the same URL (runtime/fuzz/UrlFuzz.cpp
+/// checks that).
+bool NativeUrlSet(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+
+    if (args.length() < 3 || !args[0].isString() || !args[1].isInt32() || args[1].toInt32() < 0 ||
+        args[1].toInt32() > static_cast<int32_t>(url::Setter::Hash) || !args[2].isString())
+    {
+        return Misuse(cx, "urlSet");
+    }
+
+    url::Url record;
+    bool parsed = false;
+
+    if (!ParseUrlString(cx, args[0], nullptr, record, parsed))
+    {
+        return false;
+    }
+
+    if (!parsed)
+    {
+        return Misuse(cx, "urlSet");
+    }
+
+    JS::RootedString value(cx, args[2].toString());
+    Vector<char16_t> units;
+
+    if (!CopyUnits(cx, value, units))
+    {
+        return false;
+    }
+
+    const url::Status status =
+        url::Set(record, static_cast<url::Setter>(args[1].toInt32()), units.Data(), units.Size());
+
+    if (status == url::Status::OutOfMemory)
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+
+    if (status == url::Status::Failure)
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    return UrlComponents(cx, record, args.rval());
+}
+
+/// urlSetQuery(href, query) -> the components after setting the query to
+/// `query`, already encoded by formEncode (the URLSearchParams update
+/// steps; an empty string makes the query null).
+bool NativeUrlSetQuery(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+
+    if (args.length() < 2 || !args[0].isString() || !args[1].isString())
+    {
+        return Misuse(cx, "urlSetQuery");
+    }
+
+    url::Url record;
+    bool parsed = false;
+
+    if (!ParseUrlString(cx, args[0], nullptr, record, parsed))
+    {
+        return false;
+    }
+
+    JS::RootedString query(cx, args[1].toString());
+    Vector<char16_t> units;
+
+    if (!parsed || !CopyUnits(cx, query, units))
+    {
+        return parsed ? false : Misuse(cx, "urlSetQuery");
+    }
+
+    Vector<char> ascii;
+
+    for (Size i = 0; i < units.Size(); ++i)
+    {
+        if (units[i] > 0x7F)
+        {
+            return Misuse(cx, "urlSetQuery");
+        }
+
+        if (ascii.PushBack(static_cast<char>(units[i])).HasError())
+        {
+            JS_ReportOutOfMemory(cx);
+            return false;
+        }
+    }
+
+    if (!url::SetEncodedQuery(record, ascii.Data(), ascii.Size()))
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+
+    return UrlComponents(cx, record, args.rval());
+}
+
+/// formParse(string) -> [name, value, name, value, ...], the
+/// application/x-www-form-urlencoded parser on the string's UTF-8.
+bool NativeFormParse(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+
+    if (args.length() < 1 || !args[0].isString())
+    {
+        return Misuse(cx, "formParse");
+    }
+
+    JS::RootedString input(cx, args[0].toString());
+    Vector<char16_t> units;
+    Vector<char16_t> strings;
+    Vector<Size> lengths;
+
+    if (!CopyUnits(cx, input, units))
+    {
+        return false;
+    }
+
+    if (!url::FormParse(units.Data(), units.Size(), strings, lengths))
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+
+    JS::RootedValueVector values(cx);
+    Size offset = 0;
+
+    for (Size i = 0; i < lengths.Size(); ++i)
+    {
+        JSString* str = lengths[i] == 0
+            ? JS_GetEmptyString(cx)
+            : JS_NewUCStringCopyN(cx, strings.Data() + offset, static_cast<size_t>(lengths[i]));
+        offset += lengths[i];
+
+        if (!str || !values.append(JS::StringValue(str)))
+        {
+            return false;
+        }
+    }
+
+    JSObject* array = JS::NewArrayObject(cx, values);
+
+    if (!array)
+    {
+        return false;
+    }
+
+    args.rval().setObject(*array);
+    return true;
+}
+
+/// formEncode(string) -> the application/x-www-form-urlencoded
+/// serialization of one name or value.
+bool NativeFormEncode(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+
+    if (args.length() < 1 || !args[0].isString())
+    {
+        return Misuse(cx, "formEncode");
+    }
+
+    JS::RootedString input(cx, args[0].toString());
+    Vector<char16_t> units;
+    url::Text out;
+
+    if (!CopyUnits(cx, input, units))
+    {
+        return false;
+    }
+
+    if (!url::FormEncode(units.Data(), units.Size(), out))
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+
+    JSString* str = NewByteString(cx, out.Data(), out.Size());
+
+    if (!str)
+    {
+        return false;
+    }
+
+    args.rval().setString(str);
+    return true;
+}
+
 const JSFunctionSpec kNatives[] = {
     JS_FN("makeError", NativeMakeError, 3, 0),
     JS_FN("forward", NativeForward, 4, 0),
@@ -1448,6 +1752,12 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("serialize", NativeSerialize, 3, 0),
     JS_FN("deserialize", NativeDeserialize, 2, 0),
     JS_FN("queueTask", NativeQueueTask, 1, 0),
+    // Phase 10.5
+    JS_FN("urlParse", NativeUrlParse, 2, 0),
+    JS_FN("urlSet", NativeUrlSet, 3, 0),
+    JS_FN("urlSetQuery", NativeUrlSetQuery, 2, 0),
+    JS_FN("formParse", NativeFormParse, 1, 0),
+    JS_FN("formEncode", NativeFormEncode, 1, 0),
     JS_FS_END,
 };
 

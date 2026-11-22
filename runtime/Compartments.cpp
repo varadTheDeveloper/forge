@@ -316,6 +316,7 @@ constexpr const char kHiddenIntrinsics[] =
     "  add(() => proto(new Intl.Segmenter().segment('')));\n"
     "  add(() => proto(new Intl.Segmenter().segment('')[Symbol.iterator]()));\n"
     "  add(() => proto(globalThis.navigator));\n"  // Phase 10.2: Navigator.prototype
+    "  add(() => proto(new URLSearchParams().keys()));\n"  // Phase 10.5: URLSearchParams Iterator
     "  return out;\n"
     "})()\n";
 

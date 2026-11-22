@@ -68,7 +68,12 @@
   const WeakSetDelete = uncurryThis(WeakSet.prototype.delete);
   // Phase 10.3
   const MathTrunc = Math.trunc;
+  const MathMin = Math.min;
+  const ReflectOwnKeys = Reflect.ownKeys;
+  const ReflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
   const SymbolIterator = Symbol.iterator;
+  // %IteratorPrototype%, the prototype of WebIDL iterator prototypes.
+  const IteratorPrototype = ObjectGetPrototypeOf(ObjectGetPrototypeOf([][SymbolIterator]()));
   const WeakRefCtor = WeakRef;
   const WeakRefDeref = uncurryThis(WeakRef.prototype.deref);
   // Phase 10.4
@@ -92,6 +97,11 @@
     serialize: nativeSerialize,
     deserialize: nativeDeserialize,
     queueTask,
+    urlParse,
+    urlSet,
+    urlSetQuery,
+    formParse,
+    formEncode,
   } = natives;
 
   // makeError kinds. The stack of an error made by makeError starts at the
@@ -2472,6 +2482,685 @@
   }
 
   defineInterface(MessageChannel, 'MessageChannel', undefined);
+
+  // ------------------------------------------------------------------
+  // URL and URLSearchParams (URL Standard), Phase 10.5
+  // ------------------------------------------------------------------
+
+  // runtime/Url.cpp parses: urlParse and urlSet return the eleven getter
+  // values of a URL as an array, in this order (runtime/Url.h, Getter).
+  // A URL object keeps only that array; a setter reparses the href (which
+  // always gives the same URL back) and applies the change in C++.
+  const kHref = 0;
+  const kOrigin = 1;
+  const kProtocol = 2;
+  const kUsername = 3;
+  const kPassword = 4;
+  const kHost = 5;
+  const kHostname = 6;
+  const kPort = 7;
+  const kPathname = 8;
+  const kSearch = 9;
+  const kHash = 10;
+
+  // runtime/Url.h, Setter.
+  const kSetHref = 0;
+  const kSetProtocol = 1;
+  const kSetUsername = 2;
+  const kSetPassword = 3;
+  const kSetHost = 4;
+  const kSetHostname = 5;
+  const kSetPort = 6;
+  const kSetPathname = 7;
+  const kSetSearch = 8;
+  const kSetHash = 9;
+
+  // URL -> { __proto__: null, parts (the array above), params (its
+  // URLSearchParams) }.
+  const urlRecords = new WeakMapCtor();
+  // URLSearchParams -> { __proto__: null, list (of { name, value }),
+  // url (the URL record it belongs to, or null) }.
+  const searchParamsRecords = new WeakMapCtor();
+
+  // A WebIDL attribute setter called with no argument (only possible
+  // through the property descriptor) throws.
+  function requireSetterArgument(count, where) {
+    if (count < 1) {
+      throw typeError(`${where}: the setter needs a value.`);
+    }
+  }
+
+  // The application/x-www-form-urlencoded parser, into a list of pairs.
+  function parseForm(input) {
+    const strings = formParse(input);
+    const list = newList();
+
+    for (let i = 0; i + 1 < strings.length; i += 2) {
+      listAppend(list, { __proto__: null, name: strings[i], value: strings[i + 1] });
+    }
+
+    return list;
+  }
+
+  // The application/x-www-form-urlencoded serializer.
+  function serializeForm(list) {
+    let output = '';
+
+    for (let i = 0; i < list.length; i++) {
+      const pair = list[i];
+      output += `${i === 0 ? '' : '&'}${formEncode(pair.name)}=${formEncode(pair.value)}`;
+    }
+
+    return output;
+  }
+
+  // The query of a URL's parts, as the URLSearchParams list sees it.
+  function queryOf(parts) {
+    const search = parts[kSearch];
+    return search === '' ? '' : StringPrototypeSlice(search, 1);
+  }
+
+  function newSearchParams(list, urlRecord) {
+    const self = createPlatformObject(URLSearchParams.prototype, kPlatformObject);
+    WeakMapSet(searchParamsRecords, self, { __proto__: null, list, url: urlRecord });
+    return self;
+  }
+
+  // Makes `self` a URL object for the parts urlParse returned.
+  function initUrl(self, parts) {
+    const record = { __proto__: null, parts, params: undefined };
+    record.params = newSearchParams(parseForm(queryOf(parts)), record);
+    WeakMapSet(urlRecords, self, record);
+    return self;
+  }
+
+  function parseUrlArguments(url, base, argumentCount, where) {
+    requireArguments(argumentCount, 1, where);
+    const input = toUSVString(url);
+    return urlParse(input, base === undefined ? undefined : toUSVString(base));
+  }
+
+  class URL {
+    constructor(url, base = undefined) {
+      const parts = parseUrlArguments(url, base, arguments.length, 'URL constructor');
+      const self = platformObject(new.target, URL.prototype);
+
+      if (parts === null) {
+        throw typeError('URL constructor: the string is not a valid URL.');
+      }
+
+      return initUrl(self, parts);
+    }
+
+    static parse(url, base = undefined) {
+      const parts = parseUrlArguments(url, base, arguments.length, 'URL.parse');
+      return parts === null ? null : initUrl(createPlatformObject(URL.prototype, kPlatformObject), parts);
+    }
+
+    static canParse(url, base = undefined) {
+      return parseUrlArguments(url, base, arguments.length, 'URL.canParse') !== null;
+    }
+
+    get href() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kHref] : notBranded('URL', 'href', this, arguments);
+    }
+
+    set href(value) {
+      const record = WeakMapGet(urlRecords, this);
+
+      if (record === undefined) {
+        return notBranded('URL', 'href=', this, arguments);
+      }
+
+      requireSetterArgument(arguments.length, 'URL.href');
+      const parts = urlSet(record.parts[kHref], kSetHref, toUSVString(value));
+
+      if (parts === null) {
+        throw typeError('URL.href: the string is not a valid URL.');
+      }
+
+      record.parts = parts;
+      WeakMapGet(searchParamsRecords, record.params).list = parseForm(queryOf(parts));
+    }
+
+    get origin() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kOrigin] : notBranded('URL', 'origin', this, arguments);
+    }
+
+    get protocol() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kProtocol] : notBranded('URL', 'protocol', this, arguments);
+    }
+
+    set protocol(value) {
+      setUrlPart(this, kSetProtocol, 'protocol', value, arguments);
+    }
+
+    get username() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kUsername] : notBranded('URL', 'username', this, arguments);
+    }
+
+    set username(value) {
+      setUrlPart(this, kSetUsername, 'username', value, arguments);
+    }
+
+    get password() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kPassword] : notBranded('URL', 'password', this, arguments);
+    }
+
+    set password(value) {
+      setUrlPart(this, kSetPassword, 'password', value, arguments);
+    }
+
+    get host() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kHost] : notBranded('URL', 'host', this, arguments);
+    }
+
+    set host(value) {
+      setUrlPart(this, kSetHost, 'host', value, arguments);
+    }
+
+    get hostname() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kHostname] : notBranded('URL', 'hostname', this, arguments);
+    }
+
+    set hostname(value) {
+      setUrlPart(this, kSetHostname, 'hostname', value, arguments);
+    }
+
+    get port() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kPort] : notBranded('URL', 'port', this, arguments);
+    }
+
+    set port(value) {
+      setUrlPart(this, kSetPort, 'port', value, arguments);
+    }
+
+    get pathname() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kPathname] : notBranded('URL', 'pathname', this, arguments);
+    }
+
+    set pathname(value) {
+      setUrlPart(this, kSetPathname, 'pathname', value, arguments);
+    }
+
+    get search() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kSearch] : notBranded('URL', 'search', this, arguments);
+    }
+
+    set search(value) {
+      const record = WeakMapGet(urlRecords, this);
+
+      if (record === undefined) {
+        return notBranded('URL', 'search=', this, arguments);
+      }
+
+      requireSetterArgument(arguments.length, 'URL.search');
+      const parts = urlSet(record.parts[kHref], kSetSearch, toUSVString(value));
+      record.parts = parts;
+      // From the query as stored (tabs and newlines removed, percent-
+      // encoded), which is what WPT's stripping cases expect.
+      WeakMapGet(searchParamsRecords, record.params).list = parseForm(queryOf(parts));
+    }
+
+    get searchParams() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.params : notBranded('URL', 'searchParams', this, arguments);
+    }
+
+    get hash() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kHash] : notBranded('URL', 'hash', this, arguments);
+    }
+
+    set hash(value) {
+      setUrlPart(this, kSetHash, 'hash', value, arguments);
+    }
+
+    toJSON() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kHref] : notBranded('URL', 'toJSON', this, arguments);
+    }
+
+    toString() {
+      const record = WeakMapGet(urlRecords, this);
+      return record !== undefined ? record.parts[kHref] : notBranded('URL', 'toString', this, arguments);
+    }
+  }
+
+  function setUrlPart(self, setter, member, value, args) {
+    const record = WeakMapGet(urlRecords, self);
+
+    if (record === undefined) {
+      return notBranded('URL', `${member}=`, self, args);
+    }
+
+    requireSetterArgument(args.length, `URL.${member}`);
+    record.parts = urlSet(record.parts[kHref], setter, toUSVString(value));
+    return undefined;
+  }
+
+  defineInterface(URL, 'URL', undefined);
+
+  // The URLSearchParams update steps: the URL's query follows the list.
+  function updateUrl(params) {
+    if (params.url !== null) {
+      params.url.parts = urlSetQuery(params.url.parts[kHref], serializeForm(params.list));
+    }
+  }
+
+  // WebIDL sequence<USVString>, for one item of a sequence<sequence<...>>.
+  function toPair(value, where) {
+    if (!isObject(value)) {
+      throw typeError(`${where}: an item of the sequence is not a sequence.`);
+    }
+
+    const method = value[SymbolIterator];
+
+    if (typeof method !== 'function') {
+      throw typeError(`${where}: an item of the sequence is not iterable.`);
+    }
+
+    const items = iterateToList(value, method, where);
+
+    if (items.length !== 2) {
+      throw typeError(`${where}: each pair needs exactly two items, not ${items.length}.`);
+    }
+
+    return { __proto__: null, name: toUSVString(items[0]), value: toUSVString(items[1]) };
+  }
+
+  // The items of an iterable, read with the @@iterator method the caller
+  // already looked up (WebIDL "create a sequence from an iterable").
+  function iterateToList(value, method, where) {
+    const iterator = ReflectApply(method, value, []);
+
+    if (!isObject(iterator)) {
+      throw typeError(`${where}: the iterator is not an object.`);
+    }
+
+    const next = iterator.next;
+    const items = newList();
+
+    for (;;) {
+      const result = ReflectApply(next, iterator, []);
+
+      if (!isObject(result)) {
+        throw typeError(`${where}: the iterator result is not an object.`);
+      }
+
+      if (result.done) {
+        return items;
+      }
+
+      listAppend(items, result.value);
+    }
+  }
+
+  // URLSearchParams init: (sequence<sequence<USVString>> or
+  // record<USVString, USVString> or USVString), converted as WebIDL
+  // converts that union.
+  function initToList(init, where) {
+    if (!isObject(init)) {
+      const string = toUSVString(init);
+      return parseForm(string !== '' && string[0] === '?' ? StringPrototypeSlice(string, 1) : string);
+    }
+
+    const method = init[SymbolIterator];
+
+    if (method !== undefined && method !== null) {
+      if (typeof method !== 'function') {
+        throw typeError(`${where}: the value's Symbol.iterator is not a function.`);
+      }
+
+      const items = iterateToList(init, method, where);
+      const list = newList();
+
+      for (let i = 0; i < items.length; i++) {
+        listAppend(list, toPair(items[i], where));
+      }
+
+      return list;
+    }
+
+    // record<USVString, USVString>: enumerable own keys in order; a later
+    // key that converts to the same string replaces the earlier value.
+    const keys = ReflectOwnKeys(init);
+    const list = newList();
+    const positions = new MapCtor();
+
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const desc = ReflectGetOwnPropertyDescriptor(init, key);
+
+      if (desc === undefined || !desc.enumerable) {
+        continue;
+      }
+
+      const name = toUSVString(key);
+      const value = toUSVString(init[key]);
+      const position = MapGet(positions, name);
+
+      if (position !== undefined) {
+        list[position].value = value;
+      } else {
+        MapSet(positions, name, list.length);
+        listAppend(list, { __proto__: null, name, value });
+      }
+    }
+
+    return list;
+  }
+
+  // A stable sort by name, in code units (a merge sort over the list).
+  function sortPairs(list) {
+    const count = list.length;
+    let from = list;
+    let to = newList();
+
+    for (let width = 1; width < count; width *= 2) {
+      for (let start = 0; start < count; start += 2 * width) {
+        const middle = MathMin(start + width, count);
+        const end = MathMin(start + 2 * width, count);
+        let left = start;
+        let right = middle;
+
+        for (let k = start; k < end; k++) {
+          if (left < middle && (right >= end || !(from[right].name < from[left].name))) {
+            to[k] = from[left++];
+          } else {
+            to[k] = from[right++];
+          }
+        }
+      }
+
+      to.length = count;
+      const swap = from;
+      from = to;
+      to = swap;
+    }
+
+    return from;
+  }
+
+  class URLSearchParams {
+    constructor(init = '') {
+      const self = platformObject(new.target, URLSearchParams.prototype);
+      WeakMapSet(searchParamsRecords, self, {
+        __proto__: null, list: initToList(init, 'URLSearchParams constructor'), url: null,
+      });
+      return self;
+    }
+
+    get size() {
+      const params = WeakMapGet(searchParamsRecords, this);
+      return params !== undefined ? params.list.length : notBranded('URLSearchParams', 'size', this, arguments);
+    }
+
+    append(name, value) {
+      const params = WeakMapGet(searchParamsRecords, this);
+
+      if (params === undefined) {
+        return notBranded('URLSearchParams', 'append', this, arguments);
+      }
+
+      requireArguments(arguments.length, 2, 'URLSearchParams.append');
+      const pair = { __proto__: null, name: toUSVString(name), value: toUSVString(value) };
+      listAppend(params.list, pair);
+      updateUrl(params);
+      return undefined;
+    }
+
+    delete(name, value = undefined) {
+      const params = WeakMapGet(searchParamsRecords, this);
+
+      if (params === undefined) {
+        return notBranded('URLSearchParams', 'delete', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'URLSearchParams.delete');
+      name = toUSVString(name);
+      value = value === undefined ? undefined : toUSVString(value);
+      const kept = newList();
+
+      for (let i = 0; i < params.list.length; i++) {
+        const pair = params.list[i];
+
+        if (pair.name !== name || (value !== undefined && pair.value !== value)) {
+          listAppend(kept, pair);
+        }
+      }
+
+      params.list = kept;
+      updateUrl(params);
+      return undefined;
+    }
+
+    get(name) {
+      const params = WeakMapGet(searchParamsRecords, this);
+
+      if (params === undefined) {
+        return notBranded('URLSearchParams', 'get', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'URLSearchParams.get');
+      name = toUSVString(name);
+
+      for (let i = 0; i < params.list.length; i++) {
+        if (params.list[i].name === name) {
+          return params.list[i].value;
+        }
+      }
+
+      return null;
+    }
+
+    getAll(name) {
+      const params = WeakMapGet(searchParamsRecords, this);
+
+      if (params === undefined) {
+        return notBranded('URLSearchParams', 'getAll', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'URLSearchParams.getAll');
+      name = toUSVString(name);
+      const values = newList();
+
+      for (let i = 0; i < params.list.length; i++) {
+        if (params.list[i].name === name) {
+          listAppend(values, params.list[i].value);
+        }
+      }
+
+      return toArray(values);
+    }
+
+    has(name, value = undefined) {
+      const params = WeakMapGet(searchParamsRecords, this);
+
+      if (params === undefined) {
+        return notBranded('URLSearchParams', 'has', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'URLSearchParams.has');
+      name = toUSVString(name);
+      value = value === undefined ? undefined : toUSVString(value);
+
+      for (let i = 0; i < params.list.length; i++) {
+        const pair = params.list[i];
+
+        if (pair.name === name && (value === undefined || pair.value === value)) {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    set(name, value) {
+      const params = WeakMapGet(searchParamsRecords, this);
+
+      if (params === undefined) {
+        return notBranded('URLSearchParams', 'set', this, arguments);
+      }
+
+      requireArguments(arguments.length, 2, 'URLSearchParams.set');
+      name = toUSVString(name);
+      value = toUSVString(value);
+      const kept = newList();
+      let found = false;
+
+      for (let i = 0; i < params.list.length; i++) {
+        const pair = params.list[i];
+
+        if (pair.name !== name) {
+          listAppend(kept, pair);
+        } else if (!found) {
+          found = true;
+          listAppend(kept, { __proto__: null, name, value });
+        }
+      }
+
+      if (!found) {
+        listAppend(kept, { __proto__: null, name, value });
+      }
+
+      params.list = kept;
+      updateUrl(params);
+      return undefined;
+    }
+
+    sort() {
+      const params = WeakMapGet(searchParamsRecords, this);
+
+      if (params === undefined) {
+        return notBranded('URLSearchParams', 'sort', this, arguments);
+      }
+
+      params.list = sortPairs(params.list);
+      updateUrl(params);
+      return undefined;
+    }
+
+    forEach(callback, thisArg = undefined) {
+      const params = WeakMapGet(searchParamsRecords, this);
+
+      if (params === undefined) {
+        return notBranded('URLSearchParams', 'forEach', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'URLSearchParams.forEach');
+
+      if (typeof callback !== 'function') {
+        throw typeError('URLSearchParams.forEach: the callback is not a function.');
+      }
+
+      // Live: pairs added or removed by the callback are seen.
+      for (let i = 0; i < params.list.length; i++) {
+        const pair = params.list[i];
+        ReflectApply(callback, thisArg, [pair.value, pair.name, this]);
+      }
+
+      return undefined;
+    }
+
+    entries() {
+      return searchParamsIterator(this, kIterateEntries, 'entries', arguments);
+    }
+
+    keys() {
+      return searchParamsIterator(this, kIterateKeys, 'keys', arguments);
+    }
+
+    values() {
+      return searchParamsIterator(this, kIterateValues, 'values', arguments);
+    }
+
+    toString() {
+      const params = WeakMapGet(searchParamsRecords, this);
+      return params !== undefined ? serializeForm(params.list)
+                                  : notBranded('URLSearchParams', 'toString', this, arguments);
+    }
+  }
+
+  // An array of a list's items, made without the array iterator or any
+  // setter user code can put on Array.prototype.
+  function toArray(list) {
+    const array = [];
+
+    for (let i = 0; i < list.length; i++) {
+      ObjectDefineProperty(array, i, {
+        value: list[i], writable: true, enumerable: true, configurable: true,
+      });
+    }
+
+    return array;
+  }
+
+  // The WebIDL default iterator objects of URLSearchParams: live over the
+  // list (pairs added during iteration are visited).
+  const kIterateEntries = 0;
+  const kIterateKeys = 1;
+  const kIterateValues = 2;
+  const iteratorStates = new WeakMapCtor();
+
+  const URLSearchParamsIteratorPrototype = ObjectCreate(IteratorPrototype);
+
+  ObjectDefineProperty(URLSearchParamsIteratorPrototype, 'next', {
+    value: {
+      next() {
+        const state = WeakMapGet(iteratorStates, this);
+
+        if (state === undefined) {
+          throw typeError("'next' called on an object that is not a URLSearchParams iterator.");
+        }
+
+        const list = WeakMapGet(searchParamsRecords, state.target).list;
+
+        if (state.index >= list.length) {
+          return { value: undefined, done: true };
+        }
+
+        const pair = list[state.index];
+        state.index++;
+        const value = state.kind === kIterateKeys ? pair.name
+                    : state.kind === kIterateValues ? pair.value
+                    : [pair.name, pair.value];
+        return { value, done: false };
+      },
+    }.next,
+    writable: true, enumerable: true, configurable: true,
+  });
+
+  ObjectDefineProperty(URLSearchParamsIteratorPrototype, SymbolToStringTag, {
+    value: 'URLSearchParams Iterator', writable: false, enumerable: false, configurable: true,
+  });
+
+  function searchParamsIterator(self, kind, member, args) {
+    if (WeakMapGet(searchParamsRecords, self) === undefined) {
+      return notBranded('URLSearchParams', member, self, args);
+    }
+
+    const iterator = ObjectCreate(URLSearchParamsIteratorPrototype);
+    WeakMapSet(iteratorStates, iterator, { __proto__: null, target: self, kind, index: 0 });
+    return iterator;
+  }
+
+  defineInterface(URLSearchParams, 'URLSearchParams', undefined);
+
+  // @@iterator is the same function as entries (WebIDL), not enumerable.
+  ObjectDefineProperty(URLSearchParams.prototype, SymbolIterator, {
+    value: URLSearchParams.prototype.entries, writable: true, enumerable: false, configurable: true,
+  });
 
   // ------------------------------------------------------------------
   // Uncaught errors and rejections, called by C++ (WebApis.cpp) in the
