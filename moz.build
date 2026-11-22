@@ -23,12 +23,15 @@ SOURCES += [
     "runtime/Console.cpp",
     "runtime/Encoding.cpp",
     "runtime/Fs.cpp",
+    "runtime/Idna.cpp",
     "runtime/Inspect.cpp",
     "runtime/Json.cpp",
     "runtime/JsUtil.cpp",
     "runtime/Manifest.cpp",
     "runtime/Modules.cpp",
     "runtime/ModuleSpecifier.cpp",
+    "runtime/Ucd.cpp",
+    "runtime/Url.cpp",
     "runtime/WebApis.cpp",
 ]
 

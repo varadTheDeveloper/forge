@@ -18,8 +18,8 @@ order of the rest of Phase 10: [PHASE10_DESIGN.md](PHASE10_DESIGN.md).
 | ❌ No | Not implemented yet; the phase that adds it is given |
 
 **Summary (2026-11-19):** of the 25 global functions and properties, 14
-are ✅, 2 are 🟡, 4 are ⚙️ and 5 are ❌. Of the 53 interfaces, 12 are ✅, 1
-is 🟡, 10 are ⚙️ (all WebAssembly) and 30 are ❌. (The Phase 10.1 summary
+are ✅, 2 are 🟡, 4 are ⚙️ and 5 are ❌. Of the 53 interfaces, 13 are ✅, 2
+are 🟡, 10 are ⚙️ (all WebAssembly) and 28 are ❌. (The Phase 10.1 summary
 counted `atob()` and `btoa()` as one entry; they are two.)
 
 ## Global functions and properties (§5.2)
@@ -66,7 +66,9 @@ count 25 entries.
 | Encoding | `TextEncoder` | ✅ Yes (Phase 10.1) |
 | Encoding | `TextDecoder` | 🟡 Partial (Phase 10.1): UTF-8, UTF-16LE/BE, all 28 single-byte encodings and x-user-defined; the CJK multi-byte encodings throw a `RangeError` for now |
 | Encoding | `TextDecoderStream`, `TextEncoderStream` | ❌ No (Phase 10.8, with Streams) |
-| URL | `URL`, `URLSearchParams`, `URLPattern` | ❌ No (Phase 10) |
+| URL | `URLSearchParams` | ✅ Yes (Phase 10.5) |
+| URL | `URL` | 🟡 Partial (Phase 10.5): the whole URL Standard parser (IDNA with UTS #46, IPv4, IPv6, opaque hosts, every setter), `URL.parse`, `URL.canParse`, `searchParams`. Gap: `URL.createObjectURL()` and `revokeObjectURL()` need `Blob` (Phase 10.7). WPT: every case of `urltestdata.json`, `setters_tests.json`, `toascii.json` and the IDNA data, and every `url/*.any.js` subtest that needs no document, fetch or FormData ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
+| URL | `URLPattern` | ❌ No (Phase 10.5.2) |
 | File API | `Blob`, `File` | ❌ No (Phase 10) |
 | XHR | `FormData` | ❌ No (Phase 10) |
 | Streams | `ReadableStream` and its readers, controllers and BYOB request, `WritableStream` and its writer and controller, `TransformStream` and its controller, `ByteLengthQueuingStrategy`, `CountQueuingStrategy` (13 in all) | ❌ No (Phase 10) |
@@ -127,6 +129,18 @@ technical or structural reasons, if the deviation is documented. Forge's:
   program running; a started port with nothing queued does not (in one
   program only running code can post to it). Node keeps a port with a
   listener alive until it is closed.
+- **IDNA follows the engine's Unicode version (Phase 10.5).** Hosts are
+  mapped with Unicode 17.0.0, the version of the engine's own `Intl`. The
+  WPT IDNA data at Forge's pinned commit comes from a newer Unicode: its 7
+  cases with code points that are unassigned in 17.0.0 (so disallowed)
+  give a different result in Forge until the engine moves.
+- **Long Punycode labels (Phase 10.5).** A host label of more than 1024
+  code points that needs Punycode is refused (the URL is invalid).
+  Punycode costs quadratic time, and DNS allows 63 octets per label, so no
+  such host can be resolved anyway.
+- **`blob:` URLs (Phase 10.5).** Until `Blob` and the blob URL store
+  arrive (Phase 10.7), the origin of a `blob:` URL always comes from the
+  URL in its path (an `http:` or `https:` one; otherwise `"null"`).
 
 ## Forge's own APIs
 
