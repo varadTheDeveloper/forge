@@ -134,7 +134,9 @@ bool OpAllows(
     X(MessageChannel, "MessageChannel", None)                    \
     X(MessageEvent, "MessageEvent", None)                        \
     X(MessagePort, "MessagePort", None)                          \
-    X(StructuredClone, "structuredClone", None)
+    X(StructuredClone, "structuredClone", None)                  \
+    X(Url, "URL", None)                                          \
+    X(UrlSearchParams, "URLSearchParams", None)
 
 enum class Op : uint16_t
 {
