@@ -12,9 +12,11 @@ code. This folder records which cases are covered:
   up.
 - `LICENSE.md`: WPT's license (3-Clause BSD). Cases transcribed from WPT
   are derived from WPT and stay under that license.
-- `url/resources/`: WPT data files (JSON) copied unchanged from the pinned
-  commit, under the same license. They are data, read with `JSON.parse` by
-  `tests/web-url-data.js` and `runtime/UrlTest.cpp`; nothing in them runs.
+- `url/resources/`, `urlpattern/resources/`: WPT data files (JSON) copied
+  unchanged from the pinned commit, under the same license. They are data,
+  read with `JSON.parse` by `tests/web-url-data.js`,
+  `tests/web-urlpattern-data.js` and `runtime/UrlTest.cpp`; nothing in them
+  runs.
   The record lists each with `"vendored"`, and `--check` fails if a copy
   differs from the pinned file.
 
@@ -39,4 +41,5 @@ PHASE10_DESIGN.md section 4.
 | 10.3 | `dom/abort/` (all of it) and `dom/events/AddEventListenerOptions-signal.any.js` |
 | 10.4 | `webmessaging/*.any.js`, `webmessaging/message-channels/` (all of it) and `html/webappapis/structured-clone/` (all of it) |
 | 10.5 | `url/` (all of it; its JSON data files are vendored, below) |
+| 10.5.2 | `urlpattern/` (all of it; `urlpatterntestdata.json` is vendored too) |
 | 10.1, 10.2 | Transcribed before this record existed (`tests/web-apis.js`, `tests/web-events.js`); to be added |

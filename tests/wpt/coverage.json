@@ -5,7 +5,8 @@
     "dom/abort",
     "webmessaging/message-channels",
     "html/webappapis/structured-clone",
-    "url"
+    "url",
+    "urlpattern"
   ],
   "not_yet_recorded": "The WPT cases transcribed in Phases 10.1 and 10.2 (tests/web-apis.js, tests/web-events.js) predate this record and are to be added to it.",
   "files": {
@@ -1211,6 +1212,98 @@
         "Parse and sort: (every case)": "Parse and sort (every case)",
         "URL parse and sort: (every case)": "URL parse and sort (every case)"
       }
+    },
+    "urlpattern/resources/urlpattern-compare-test-data.json": {
+      "sha1": "5e32a3de3ef8e9727d1a2b71305ada5752e1183d",
+      "not_applicable": "URLPattern.compareComponent() is tentative in WPT and not in the URL Pattern Standard; Forge does not implement it."
+    },
+    "urlpattern/resources/urlpattern-compare-tests.tentative.js": {
+      "sha1": "75d799ea256cd6e04b7ca9051d93f07a07851cef",
+      "not_applicable": "URLPattern.compareComponent() is tentative in WPT and not in the URL Pattern Standard; Forge does not implement it."
+    },
+    "urlpattern/urlpattern-compare.tentative.any.js": {
+      "sha1": "2c50d8af53a6f5c221a37a414ba5f0d29b2185e4",
+      "not_applicable": "URLPattern.compareComponent() is tentative in WPT and not in the URL Pattern Standard; Forge does not implement it."
+    },
+    "urlpattern/urlpattern-compare.tentative.https.any.js": {
+      "sha1": "2c50d8af53a6f5c221a37a414ba5f0d29b2185e4",
+      "not_applicable": "URLPattern.compareComponent() is tentative in WPT and not in the URL Pattern Standard; Forge does not implement it."
+    },
+    "urlpattern/resources/urlpattern-generate-test-data.json": {
+      "sha1": "47f1445ebf2cbc2ba611a72207850df088ee1a32",
+      "not_applicable": "URLPattern.prototype.generate() is tentative in WPT and not in the URL Pattern Standard; Forge does not implement it."
+    },
+    "urlpattern/urlpattern-generate.tentative.any.js": {
+      "sha1": "3e2b7a32b83e7db5a1a98bc007046d41a56a4179",
+      "not_applicable": "URLPattern.prototype.generate() is tentative in WPT and not in the URL Pattern Standard; Forge does not implement it."
+    },
+    "urlpattern/urlpattern-detached-frame-regexp.html": {
+      "sha1": "b9e064697cd94d029abd05daf38b9c8921a98e2a",
+      "not_applicable": "Needs an iframe that is detached; Forge has no frames."
+    },
+    "urlpattern/resources/urlpatterntestdata.json": {
+      "sha1": "e51250bd49d0d520ef9dd554c9d227848d771d46",
+      "vendored": "tests/wpt/urlpattern/resources/urlpatterntestdata.json",
+      "note": "WPT data, read by tests/web-urlpattern-data.js."
+    },
+    "urlpattern/resources/urlpatterntests.js": {
+      "sha1": "fafb09c69831919980e6da62c39a79117c105a19",
+      "forge": "tests/web-urlpattern-data.js",
+      "name_patterns": [
+        "\\}\\s*,\\s*([\\\"'`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1\\s*\\)",
+        "\\}, (`)(Pattern: )\\$\\{JSON"
+      ],
+      "expand": {
+        "Pattern: ": [
+          "Pattern (every case of urlpatterntestdata.json)"
+        ]
+      },
+      "note": "One subtest per case of the data file; one Forge check runs them all and names each failure by its WPT name.",
+      "subtests": {
+        "Pattern (every case of urlpatterntestdata.json)": "urlpatterntests: every case of urlpatterntestdata.json",
+        "Loading data...": "urlpatterntests: every case of urlpatterntestdata.json"
+      }
+    },
+    "urlpattern/resources/urlpattern-hasregexpgroups-tests.js": {
+      "sha1": "624cb142d5a2d7186606dd535f8d5e478b0a756c",
+      "forge": "tests/web-urlpattern.js",
+      "subtests": {
+        "": "hasRegExpGroups (the unnamed WPT subtest)"
+      }
+    },
+    "urlpattern/urlpattern-constructor.any.js": {
+      "sha1": "98b7d8200b4562287f5ce2868e9d379601ab2931",
+      "forge": "tests/web-urlpattern.js",
+      "subtests": {
+        "Test unclosed token": "Test unclosed token",
+        "Test constructor with undefined": "Test constructor with undefined"
+      }
+    },
+    "urlpattern/urlpattern-empty-regexp-group.html": {
+      "sha1": "c360d9d3f5e4a6e8120a9b6c5c1015c538ba5e91",
+      "forge": "tests/web-urlpattern.js",
+      "subtests": {
+        "URLPattern rejects an empty regexp group '()' with a TypeError": "URLPattern rejects an empty regexp group '()' with a TypeError",
+        "URLPattern accepts a non-empty regexp group '(a)'": "URLPattern accepts a non-empty regexp group '(a)'"
+      }
+    },
+    "urlpattern/urlpattern.any.js": {
+      "sha1": "d089e7e3609a4c39d0be72439595e8102db67aef",
+      "forge": "tests/web-urlpattern.js",
+      "note": "Runs resources/urlpatterntests.js (its subtests are recorded there) in a window and a worker.",
+      "subtests": {}
+    },
+    "urlpattern/urlpattern.https.any.js": {
+      "sha1": "d089e7e3609a4c39d0be72439595e8102db67aef",
+      "forge": "tests/web-urlpattern.js",
+      "note": "The same as urlpattern.any.js over HTTPS; its subtests are recorded under resources/urlpatterntests.js.",
+      "subtests": {}
+    },
+    "urlpattern/urlpattern-hasregexpgroups.any.js": {
+      "sha1": "50bbda81bbdbb9fc93c380f67559ea6dc33cc21b",
+      "forge": "tests/web-urlpattern.js",
+      "note": "Runs resources/urlpattern-hasregexpgroups-tests.js; its subtest is recorded there.",
+      "subtests": {}
     }
   }
 }
