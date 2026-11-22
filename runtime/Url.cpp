@@ -2149,6 +2149,184 @@ Status Set(Url& url, Setter setter, const char16_t* value, Size count) noexcept
     return Status::Failure;
 }
 
+Status Canonicalize(Canonical kind, const char16_t* value, Size count, const char16_t* protocol,
+                    Size protocolCount, Text& out) noexcept
+{
+    if (count == 0)
+    {
+        return Status::Ok;
+    }
+
+    if (kind == Canonical::Protocol)
+    {
+        static const char16_t kSuffix[] = u"://dummy.invalid/";
+        Vector<char16_t> input;
+
+        if (input.Reserve(count + 17).HasError())
+        {
+            return Status::OutOfMemory;
+        }
+
+        for (Size i = 0; i < count; ++i)
+        {
+            input.PushBack(value[i]).Ignore();
+        }
+
+        for (Size i = 0; kSuffix[i] != 0; ++i)
+        {
+            input.PushBack(kSuffix[i]).Ignore();
+        }
+
+        Url parsed;
+        const Status status = Parse(input.Data(), input.Size(), nullptr, parsed);
+
+        if (status != Status::Ok)
+        {
+            return status;
+        }
+
+        return Append(out, parsed.scheme) ? Status::Ok : Status::OutOfMemory;
+    }
+
+    if (kind == Canonical::Username || kind == Canonical::Password)
+    {
+        Vector<u32> codePoints;
+
+        if (!ToCodePoints(value, count, codePoints))
+        {
+            return Status::OutOfMemory;
+        }
+
+        for (Size i = 0; i < codePoints.Size(); ++i)
+        {
+            if (!PercentEncode(codePoints[i], EncodeSet::Userinfo, out))
+            {
+                return Status::OutOfMemory;
+            }
+        }
+
+        return Status::Ok;
+    }
+
+    // "Create a dummy URL": https://dummy.invalid/ (special, so hosts are
+    // domains and backslashes are slashes), or a new, empty URL record for
+    // the components whose standard steps start from one.
+    Url url;
+    const bool dummy = kind == Canonical::Hostname || kind == Canonical::Pathname;
+
+    if (dummy)
+    {
+        static const char16_t kDummy[] = u"https://dummy.invalid/";
+
+        if (Parse(kDummy, 22, nullptr, url) != Status::Ok)
+        {
+            return Status::OutOfMemory;
+        }
+    }
+
+    State state = State::None;
+
+    switch (kind)
+    {
+    case Canonical::Hostname:
+        state = State::Hostname;
+        break;
+
+    case Canonical::Port:
+        for (Size i = 0; i < protocolCount; ++i)
+        {
+            if (protocol[i] > 0x7F || !Append(url.scheme, static_cast<char>(protocol[i])))
+            {
+                return protocol[i] > 0x7F ? Status::Failure : Status::OutOfMemory;
+            }
+        }
+
+        state = State::Port;
+        break;
+
+    case Canonical::Pathname:
+        url.path.Clear();
+        state = State::PathStart;
+        break;
+
+    case Canonical::OpaquePathname:
+        url.opaquePath = true;
+        state = State::OpaquePath;
+        break;
+
+    case Canonical::Search:
+        url.hasQuery = true;
+        state = State::Query;
+        break;
+
+    case Canonical::Hash:
+        url.hasFragment = true;
+        state = State::Fragment;
+        break;
+
+    default:
+        return Status::Failure;
+    }
+
+    // The pathname steps parse "/-" + value when value does not start with
+    // "/", and drop those two code points again.
+    const bool leadingSlash = value[0] == u'/';
+    Vector<char16_t> input;
+
+    if (kind == Canonical::Pathname && !leadingSlash)
+    {
+        if (input.Reserve(count + 2).HasError())
+        {
+            return Status::OutOfMemory;
+        }
+
+        input.PushBack(u'/').Ignore();
+        input.PushBack(u'-').Ignore();
+
+        for (Size i = 0; i < count; ++i)
+        {
+            input.PushBack(value[i]).Ignore();
+        }
+
+        value = input.Data();
+        count = input.Size();
+    }
+
+    const Status status = ParseWithOverride(value, count, url, state);
+
+    if (status != Status::Ok)
+    {
+        return status;
+    }
+
+    switch (kind)
+    {
+    case Canonical::Hostname:
+        return !url.hasHost || Append(out, url.host) ? Status::Ok : Status::OutOfMemory;
+
+    case Canonical::Port:
+        return url.port == -1 || AppendDecimal(out, static_cast<u32>(url.port)) ? Status::Ok : Status::OutOfMemory;
+
+    case Canonical::Pathname:
+    {
+        const Size skip = leadingSlash ? 0 : (url.path.Size() >= 2 ? 2 : url.path.Size());
+        return Append(out, url.path.Data() + skip, url.path.Size() - skip) ? Status::Ok : Status::OutOfMemory;
+    }
+
+    case Canonical::OpaquePathname:
+        return Append(out, url.path) ? Status::Ok : Status::OutOfMemory;
+
+    case Canonical::Search:
+        return Append(out, url.query) ? Status::Ok : Status::OutOfMemory;
+
+    case Canonical::Hash:
+        return Append(out, url.fragment) ? Status::Ok : Status::OutOfMemory;
+
+    default:
+        return Status::Failure;
+    }
+}
+
 bool Get(const Url& url, Getter getter, Text& out) noexcept
 {
     switch (getter)

@@ -734,6 +734,58 @@ void TestLoneSurrogates()
           "lone surrogates become U+FFFD");
 }
 
+// Phase 10.5.2: the URL Pattern Standard's canonicalization steps.
+void TestCanonicalize()
+{
+    struct Case
+    {
+        url::Canonical kind;
+        const char16_t* value;
+        const char16_t* protocol;
+        const char* expected;  // nullptr: failure
+    };
+
+    const Case cases[] = {
+        { url::Canonical::Protocol, u"HTTPS", u"", "https" },
+        { url::Canonical::Protocol, u"ht tp", u"", nullptr },
+        { url::Canonical::Username, u"a b@c", u"", "a%20b%40c" },
+        { url::Canonical::Hostname, u"EXAMPLE.com", u"", "example.com" },
+        { url::Canonical::Hostname, u"b\u00FCcher", u"", "xn--bcher-kva" },
+        { url::Canonical::Hostname, u"a:b", u"", nullptr },
+        { url::Canonical::Port, u"80", u"http", "" },
+        { url::Canonical::Port, u"80", u"", "80" },
+        { url::Canonical::Port, u"8080x", u"", "8080" },
+        { url::Canonical::Port, u"x", u"", nullptr },
+        { url::Canonical::Port, u"100000", u"", nullptr },
+        { url::Canonical::Pathname, u"a/./b/../c", u"", "a/c" },
+        { url::Canonical::Pathname, u"/caf\u00E9", u"", "/caf%C3%A9" },
+        { url::Canonical::OpaquePathname, u"a b", u"", "a b" },
+        { url::Canonical::Search, u"a b", u"", "a%20b" },
+        { url::Canonical::Hash, u"a b", u"", "a%20b" },
+        { url::Canonical::Search, u"", u"", "" },
+    };
+
+    for (const Case& c : cases)
+    {
+        std::u16string value(c.value);
+        std::u16string protocol(c.protocol);
+        url::Text out;
+        const url::Status status =
+            url::Canonicalize(c.kind, value.data(), value.size(), protocol.data(), protocol.size(), out);
+        const std::string name = "canonicalize " + Printable(value);
+
+        if (c.expected == nullptr)
+        {
+            Check(status == url::Status::Failure, name + ": expected failure");
+        }
+        else
+        {
+            Check(status == url::Status::Ok && std::string(out.Data(), out.Size()) == c.expected,
+                  name + ": got " + std::string(out.Data(), out.Size()));
+        }
+    }
+}
+
 } // namespace
 
 int main()
@@ -756,6 +808,7 @@ int main()
     TestForm();
     TestOrigins();
     TestLoneSurrogates();
+    TestCanonicalize();
 
     std::printf("UrlTest: %d checks, %d failed, %d skipped (newer Unicode)\n", g_checks, g_failures, g_skipped);
     return g_failures == 0 ? 0 : 1;

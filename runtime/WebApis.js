@@ -71,6 +71,15 @@
   const MathMin = Math.min;
   const ReflectOwnKeys = Reflect.ownKeys;
   const ReflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
+  // Phase 10.5.2 (URLPattern).
+  const RegExpCtor = RegExp;
+  const RegExpPrototypeExec = uncurryThis(RegExp.prototype.exec);
+  const StringFromCodePoint = String.fromCodePoint;
+  const StringPrototypeCodePointAt = uncurryThis(String.prototype.codePointAt);
+  const StringPrototypeToLowerCase = uncurryThis(String.prototype.toLowerCase);
+  const StringPrototypeLastIndexOf = uncurryThis(String.prototype.lastIndexOf);
+  const StringPrototypeStartsWith = uncurryThis(String.prototype.startsWith);
+  const JSONStringify = JSON.stringify;
   const SymbolIterator = Symbol.iterator;
   // %IteratorPrototype%, the prototype of WebIDL iterator prototypes.
   const IteratorPrototype = ObjectGetPrototypeOf(ObjectGetPrototypeOf([][SymbolIterator]()));
@@ -102,6 +111,7 @@
     urlSetQuery,
     formParse,
     formEncode,
+    urlCanonicalize,
   } = natives;
 
   // makeError kinds. The stack of an error made by makeError starts at the
@@ -3161,6 +3171,1404 @@
   ObjectDefineProperty(URLSearchParams.prototype, SymbolIterator, {
     value: URLSearchParams.prototype.entries, writable: true, enumerable: false, configurable: true,
   });
+
+  // ------------------------------------------------------------------
+  // URLPattern (URL Pattern Standard), Phase 10.5.2
+  // ------------------------------------------------------------------
+
+  // The pattern compiler is here, next to the RegExp objects it produces:
+  // the standard's algorithms interleave compiling with running regular
+  // expressions (a protocol pattern decides how the pathname compiles by
+  // matching the special schemes). Component values are canonicalized by
+  // the C++ URL parser (urlCanonicalize, runtime/Url.h's Canonical).
+  // Positions are UTF-16 indexes; code points are read with codePointAt.
+
+  const kCanonProtocol = 0;
+  const kCanonUsername = 1;
+  const kCanonPassword = 2;
+  const kCanonHostname = 3;
+  const kCanonPort = 4;
+  const kCanonPathname = 5;
+  const kCanonOpaquePathname = 6;
+  const kCanonSearch = 7;
+  const kCanonHash = 8;
+
+  const kSpecialSchemes = { __proto__: null, ftp: '21', file: '', http: '80', https: '443', ws: '80', wss: '443' };
+  const kSpecialSchemeList = ['ftp', 'file', 'http', 'https', 'ws', 'wss'];
+  const kComponentNames = ['protocol', 'username', 'password', 'hostname', 'port', 'pathname', 'search', 'hash'];
+
+  const kFullWildcardRegexp = '.*';
+  const kIdStart = /^[$_\p{ID_Start}]$/u;
+  const kIdContinue = /^[$_\u200C\u200D\p{ID_Continue}]$/u;
+  const kAsciiDigit = /^[0-9]$/;
+
+  function codePointString(cp) {
+    return StringFromCodePoint(cp);
+  }
+
+  function isValidNameCodePoint(cp, first) {
+    return RegExpPrototypeExec(first ? kIdStart : kIdContinue, codePointString(cp)) !== null;
+  }
+
+  // Canonicalizes through the C++ URL parser; throws a TypeError when the
+  // value cannot be that component.
+  function canonicalize(kind, value, protocol) {
+    const result = urlCanonicalize(kind, value, protocol);
+
+    if (result === null) {
+      throw typeError(`URLPattern: ${JSONStringify(value)} is not valid in this component.`);
+    }
+
+    return result;
+  }
+
+  function canonicalizeIPv6Hostname(value) {
+    let result = '';
+
+    for (let i = 0; i < value.length; i++) {
+      const c = value[i];
+
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') ||
+            c === '[' || c === ']' || c === ':')) {
+        throw typeError(`URLPattern: ${JSONStringify(value)} is not a valid IPv6 hostname.`);
+      }
+
+      result += StringPrototypeToLowerCase(c);
+    }
+
+    return result;
+  }
+
+  // ---- The tokenizer ----
+
+  const kTokenOpen = 0;
+  const kTokenClose = 1;
+  const kTokenRegexp = 2;
+  const kTokenName = 3;
+  const kTokenChar = 4;
+  const kTokenEscapedChar = 5;
+  const kTokenOtherModifier = 6;
+  const kTokenAsterisk = 7;
+  const kTokenEnd = 8;
+  const kTokenInvalidChar = 9;
+
+  function codePointLength(cp) {
+    return cp > 0xFFFF ? 2 : 1;
+  }
+
+  function tokenize(input, strict) {
+    const tokens = newList();
+    const length = input.length;
+    let index = 0;
+
+    const addToken = (type, nextPosition, valuePosition, valueLength) => {
+      listAppend(tokens, {
+        __proto__: null, type, index,
+        value: StringPrototypeSlice(input, valuePosition, valuePosition + valueLength),
+      });
+      index = nextPosition;
+    };
+
+    const error = (nextPosition, valuePosition) => {
+      if (strict) {
+        throw typeError('URLPattern: the pattern is not valid (unbalanced or misplaced characters).');
+      }
+
+      const cp = StringPrototypeCodePointAt(input, valuePosition);
+      addToken(kTokenInvalidChar, nextPosition, valuePosition, codePointLength(cp));
+    };
+
+    while (index < length) {
+      const cp = StringPrototypeCodePointAt(input, index);
+      const next = index + codePointLength(cp);
+
+      if (cp === 0x2A) {
+        addToken(kTokenAsterisk, next, index, 1);
+        continue;
+      }
+
+      if (cp === 0x2B || cp === 0x3F) {
+        addToken(kTokenOtherModifier, next, index, 1);
+        continue;
+      }
+
+      if (cp === 0x5C) {
+        if (next >= length) {
+          error(next, index);
+          continue;
+        }
+
+        const escaped = StringPrototypeCodePointAt(input, next);
+        const len = codePointLength(escaped);
+        addToken(kTokenEscapedChar, next + len, next, len);
+        continue;
+      }
+
+      if (cp === 0x7B) {
+        addToken(kTokenOpen, next, index, 1);
+        continue;
+      }
+
+      if (cp === 0x7D) {
+        addToken(kTokenClose, next, index, 1);
+        continue;
+      }
+
+      if (cp === 0x3A) {
+        const nameStart = next;
+        let namePosition = nameStart;
+
+        while (namePosition < length) {
+          const c = StringPrototypeCodePointAt(input, namePosition);
+
+          if (!isValidNameCodePoint(c, namePosition === nameStart)) {
+            break;
+          }
+
+          namePosition += codePointLength(c);
+        }
+
+        if (namePosition <= nameStart) {
+          error(nameStart, index);
+          continue;
+        }
+
+        addToken(kTokenName, namePosition, nameStart, namePosition - nameStart);
+        continue;
+      }
+
+      if (cp === 0x28) {
+        let depth = 1;
+        const regexpStart = next;
+        let position = regexpStart;
+        let failed = false;
+
+        while (position < length) {
+          const c = StringPrototypeCodePointAt(input, position);
+
+          if (c > 0x7F) {
+            error(regexpStart, index);
+            failed = true;
+            break;
+          }
+
+          if (position === regexpStart && c === 0x3F) {
+            error(regexpStart, index);
+            failed = true;
+            break;
+          }
+
+          if (c === 0x5C) {
+            if (position === length - 1) {
+              error(regexpStart, index);
+              failed = true;
+              break;
+            }
+
+            const escaped = StringPrototypeCodePointAt(input, position + 1);
+
+            if (escaped > 0x7F) {
+              error(regexpStart, index);
+              failed = true;
+              break;
+            }
+
+            position += 2;
+            continue;
+          }
+
+          if (c === 0x29) {
+            depth--;
+
+            if (depth === 0) {
+              position++;
+              break;
+            }
+          } else if (c === 0x28) {
+            depth++;
+
+            if (position === length - 1) {
+              error(regexpStart, index);
+              failed = true;
+              break;
+            }
+
+            if (StringPrototypeCodePointAt(input, position + 1) !== 0x3F) {
+              error(regexpStart, index);
+              failed = true;
+              break;
+            }
+          }
+
+          position++;
+        }
+
+        if (failed) {
+          continue;
+        }
+
+        if (depth !== 0) {
+          error(regexpStart, index);
+          continue;
+        }
+
+        const regexpLength = position - regexpStart - 1;
+
+        if (regexpLength === 0) {
+          error(regexpStart, index);
+          continue;
+        }
+
+        addToken(kTokenRegexp, position, regexpStart, regexpLength);
+        continue;
+      }
+
+      addToken(kTokenChar, next, index, next - index);
+    }
+
+    listAppend(tokens, { __proto__: null, type: kTokenEnd, index, value: '' });
+    return tokens;
+  }
+
+  // ---- The pattern parser ----
+
+  const kPartFixedText = 0;
+  const kPartRegexp = 1;
+  const kPartSegmentWildcard = 2;
+  const kPartFullWildcard = 3;
+
+  const kModifierNone = 0;
+  const kModifierOptional = 1;
+  const kModifierZeroOrMore = 2;
+  const kModifierOneOrMore = 3;
+
+  function modifierString(modifier) {
+    return modifier === kModifierOptional ? '?' : modifier === kModifierZeroOrMore ? '*'
+         : modifier === kModifierOneOrMore ? '+' : '';
+  }
+
+  function escapeRegexpString(input) {
+    let result = '';
+
+    for (let i = 0; i < input.length; i++) {
+      const c = input[i];
+
+      if (c === '.' || c === '+' || c === '*' || c === '?' || c === '^' || c === '$' || c === '{' ||
+          c === '}' || c === '(' || c === ')' || c === '[' || c === ']' || c === '|' || c === '/' ||
+          c === '\\') {
+        result += '\\';
+      }
+
+      result += c;
+    }
+
+    return result;
+  }
+
+  function escapePatternString(input) {
+    let result = '';
+
+    for (let i = 0; i < input.length; i++) {
+      const c = input[i];
+
+      if (c === '+' || c === '*' || c === '?' || c === ':' || c === '{' || c === '}' || c === '(' ||
+          c === ')' || c === '\\') {
+        result += '\\';
+      }
+
+      result += c;
+    }
+
+    return result;
+  }
+
+  function segmentWildcardRegexp(options) {
+    return `[^${escapeRegexpString(options.delimiter)}]+?`;
+  }
+
+  function parsePatternString(input, options, encode) {
+    const tokens = tokenize(input, true);
+    const parts = newList();
+    const names = new MapCtor();
+    let index = 0;
+    let pending = '';
+    let nextNumericName = 0;
+    const segmentWildcard = segmentWildcardRegexp(options);
+
+    const tryConsume = (type) => {
+      const token = tokens[index];
+
+      if (token.type !== type) {
+        return null;
+      }
+
+      index++;
+      return token;
+    };
+
+    const tryConsumeModifier = () => {
+      const token = tryConsume(kTokenOtherModifier);
+      return token !== null ? token : tryConsume(kTokenAsterisk);
+    };
+
+    const tryConsumeRegexpOrWildcard = (nameToken) => {
+      const token = tryConsume(kTokenRegexp);
+      return nameToken === null && token === null ? tryConsume(kTokenAsterisk) : token;
+    };
+
+    const consumeRequired = (type) => {
+      const token = tryConsume(type);
+
+      if (token === null) {
+        throw typeError('URLPattern: the pattern is not valid (a group is not closed).');
+      }
+
+      return token;
+    };
+
+    const consumeText = () => {
+      let result = '';
+
+      for (;;) {
+        let token = tryConsume(kTokenChar);
+
+        if (token === null) {
+          token = tryConsume(kTokenEscapedChar);
+        }
+
+        if (token === null) {
+          return result;
+        }
+
+        result += token.value;
+      }
+    };
+
+    const maybeAddPendingFixedValue = () => {
+      if (pending === '') {
+        return;
+      }
+
+      const encoded = encode(pending);
+      pending = '';
+      listAppend(parts, {
+        __proto__: null, type: kPartFixedText, value: encoded, modifier: kModifierNone,
+        name: '', prefix: '', suffix: '',
+      });
+    };
+
+    const addPart = (prefix, nameToken, regexpOrWildcardToken, suffix, modifierToken) => {
+      let modifier = kModifierNone;
+
+      if (modifierToken !== null) {
+        const v = modifierToken.value;
+        modifier = v === '?' ? kModifierOptional : v === '*' ? kModifierZeroOrMore : kModifierOneOrMore;
+      }
+
+      if (nameToken === null && regexpOrWildcardToken === null && modifier === kModifierNone) {
+        pending += prefix;
+        return;
+      }
+
+      maybeAddPendingFixedValue();
+
+      if (nameToken === null && regexpOrWildcardToken === null) {
+        if (prefix === '') {
+          return;
+        }
+
+        listAppend(parts, {
+          __proto__: null, type: kPartFixedText, value: encode(prefix), modifier,
+          name: '', prefix: '', suffix: '',
+        });
+        return;
+      }
+
+      let regexpValue;
+
+      if (regexpOrWildcardToken === null) {
+        regexpValue = segmentWildcard;
+      } else if (regexpOrWildcardToken.type === kTokenAsterisk) {
+        regexpValue = kFullWildcardRegexp;
+      } else {
+        regexpValue = regexpOrWildcardToken.value;
+      }
+
+      let type = kPartRegexp;
+
+      if (regexpValue === segmentWildcard) {
+        type = kPartSegmentWildcard;
+        regexpValue = '';
+      } else if (regexpValue === kFullWildcardRegexp) {
+        type = kPartFullWildcard;
+        regexpValue = '';
+      }
+
+      let name = '';
+
+      if (nameToken !== null) {
+        name = nameToken.value;
+      } else if (regexpOrWildcardToken !== null) {
+        name = `${nextNumericName}`;
+        nextNumericName++;
+      }
+
+      if (MapGet(names, name) !== undefined) {
+        throw typeError(`URLPattern: the group name ${JSONStringify(name)} is used twice.`);
+      }
+
+      MapSet(names, name, true);
+      listAppend(parts, {
+        __proto__: null, type, value: regexpValue, modifier, name,
+        prefix: encode(prefix), suffix: encode(suffix),
+      });
+    };
+
+    while (index < tokens.length) {
+      const charToken = tryConsume(kTokenChar);
+      let nameToken = tryConsume(kTokenName);
+      let regexpOrWildcardToken = tryConsumeRegexpOrWildcard(nameToken);
+
+      if (nameToken !== null || regexpOrWildcardToken !== null) {
+        let prefix = charToken !== null ? charToken.value : '';
+
+        if (prefix !== '' && prefix !== options.prefix) {
+          pending += prefix;
+          prefix = '';
+        }
+
+        maybeAddPendingFixedValue();
+        const modifierToken = tryConsumeModifier();
+        addPart(prefix, nameToken, regexpOrWildcardToken, '', modifierToken);
+        continue;
+      }
+
+      let fixedToken = charToken;
+
+      if (fixedToken === null) {
+        fixedToken = tryConsume(kTokenEscapedChar);
+      }
+
+      if (fixedToken !== null) {
+        pending += fixedToken.value;
+        continue;
+      }
+
+      const openToken = tryConsume(kTokenOpen);
+
+      if (openToken !== null) {
+        const prefix = consumeText();
+        nameToken = tryConsume(kTokenName);
+        regexpOrWildcardToken = tryConsumeRegexpOrWildcard(nameToken);
+        const suffix = consumeText();
+        consumeRequired(kTokenClose);
+        const modifierToken = tryConsumeModifier();
+        addPart(prefix, nameToken, regexpOrWildcardToken, suffix, modifierToken);
+        continue;
+      }
+
+      maybeAddPendingFixedValue();
+      consumeRequired(kTokenEnd);
+    }
+
+    return parts;
+  }
+
+  function generateRegexpAndNames(parts, options) {
+    let result = '^';
+    const names = newList();
+    const segmentWildcard = segmentWildcardRegexp(options);
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+
+      if (part.type === kPartFixedText) {
+        result += part.modifier === kModifierNone ? escapeRegexpString(part.value)
+          : `(?:${escapeRegexpString(part.value)})${modifierString(part.modifier)}`;
+        continue;
+      }
+
+      listAppend(names, part.name);
+      const regexpValue = part.type === kPartSegmentWildcard ? segmentWildcard
+                        : part.type === kPartFullWildcard ? kFullWildcardRegexp : part.value;
+      const modifier = modifierString(part.modifier);
+
+      if (part.prefix === '' && part.suffix === '') {
+        result += part.modifier === kModifierNone || part.modifier === kModifierOptional
+          ? `(${regexpValue})${modifier}` : `((?:${regexpValue})${modifier})`;
+        continue;
+      }
+
+      const prefix = escapeRegexpString(part.prefix);
+      const suffix = escapeRegexpString(part.suffix);
+
+      if (part.modifier === kModifierNone || part.modifier === kModifierOptional) {
+        result += `(?:${prefix}(${regexpValue})${suffix})${modifier}`;
+        continue;
+      }
+
+      result += `(?:${prefix}((?:${regexpValue})(?:${suffix}${prefix}(?:${regexpValue}))*)${suffix})`;
+
+      if (part.modifier === kModifierZeroOrMore) {
+        result += '?';
+      }
+    }
+
+    return { __proto__: null, regexp: `${result}$`, names };
+  }
+
+  function isAsciiDigitString(s) {
+    return s !== '' && RegExpPrototypeExec(kAsciiDigit, s[0]) !== null;
+  }
+
+  function generatePatternString(parts, options) {
+    let result = '';
+    const segmentWildcard = segmentWildcardRegexp(options);
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const previous = i > 0 ? parts[i - 1] : null;
+      const next = i < parts.length - 1 ? parts[i + 1] : null;
+
+      if (part.type === kPartFixedText) {
+        result += part.modifier === kModifierNone ? escapePatternString(part.value)
+          : `{${escapePatternString(part.value)}}${modifierString(part.modifier)}`;
+        continue;
+      }
+
+      const customName = !isAsciiDigitString(part.name);
+      let needsGrouping = part.suffix !== '' || (part.prefix !== '' && part.prefix !== options.prefix);
+
+      if (!needsGrouping && customName && part.type === kPartSegmentWildcard &&
+          part.modifier === kModifierNone && next !== null && next.prefix === '' && next.suffix === '') {
+        if (next.type === kPartFixedText) {
+          needsGrouping = next.value !== '' &&
+            isValidNameCodePoint(StringPrototypeCodePointAt(next.value, 0), false);
+        } else {
+          needsGrouping = isAsciiDigitString(next.name);
+        }
+      }
+
+      if (!needsGrouping && part.prefix === '' && previous !== null && previous.type === kPartFixedText &&
+          previous.value !== '' && previous.value[previous.value.length - 1] === options.prefix) {
+        needsGrouping = true;
+      }
+
+      if (needsGrouping) {
+        result += '{';
+      }
+
+      result += escapePatternString(part.prefix);
+
+      if (customName) {
+        result += `:${part.name}`;
+      }
+
+      if (part.type === kPartRegexp) {
+        result += `(${part.value})`;
+      } else if (part.type === kPartSegmentWildcard && !customName) {
+        result += `(${segmentWildcard})`;
+      } else if (part.type === kPartFullWildcard) {
+        if (!customName && (previous === null || previous.type === kPartFixedText ||
+                            previous.modifier !== kModifierNone || needsGrouping || part.prefix !== '')) {
+          result += '*';
+        } else {
+          result += `(${kFullWildcardRegexp})`;
+        }
+      }
+
+      if (part.type === kPartSegmentWildcard && customName && part.suffix !== '' &&
+          isValidNameCodePoint(StringPrototypeCodePointAt(part.suffix, 0), false)) {
+        result += '\\';
+      }
+
+      result += escapePatternString(part.suffix);
+
+      if (needsGrouping) {
+        result += '}';
+      }
+
+      result += modifierString(part.modifier);
+    }
+
+    return result;
+  }
+
+  const kDefaultOptions = { __proto__: null, delimiter: '', prefix: '', ignoreCase: false };
+  const kHostnameOptions = { __proto__: null, delimiter: '.', prefix: '', ignoreCase: false };
+  const kPathnameOptions = { __proto__: null, delimiter: '/', prefix: '/', ignoreCase: false };
+
+  function withIgnoreCase(options, ignoreCase) {
+    return { __proto__: null, delimiter: options.delimiter, prefix: options.prefix, ignoreCase };
+  }
+
+  // A compiled component: { patternString, regexp, names, hasRegExpGroups }.
+  function compileComponent(input, encode, options) {
+    const parts = parsePatternString(input, options, encode);
+    const generated = generateRegexpAndNames(parts, options);
+    let regexp;
+
+    try {
+      regexp = new RegExpCtor(generated.regexp, options.ignoreCase ? 'vi' : 'v');
+    } catch {
+      throw typeError('URLPattern: a regular expression group of the pattern is not valid.');
+    }
+
+    let hasRegExpGroups = false;
+
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].type === kPartRegexp) {
+        hasRegExpGroups = true;
+      }
+    }
+
+    return {
+      __proto__: null, patternString: generatePatternString(parts, options), regexp,
+      names: generated.names, hasRegExpGroups,
+    };
+  }
+
+  function protocolMatchesSpecialScheme(component) {
+    for (let i = 0; i < kSpecialSchemeList.length; i++) {
+      if (RegExpPrototypeExec(component.regexp, kSpecialSchemeList[i]) !== null) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  // ---- The constructor string parser ----
+
+  const kStateInit = 0;
+  const kStateProtocol = 1;
+  const kStateAuthority = 2;
+  const kStateUsername = 3;
+  const kStatePassword = 4;
+  const kStateHostname = 5;
+  const kStatePort = 6;
+  const kStatePathname = 7;
+  const kStateSearch = 8;
+  const kStateHash = 9;
+  const kStateDone = 10;
+  const kStateKeys = [undefined, 'protocol', undefined, 'username', 'password', 'hostname', 'port',
+                      'pathname', 'search', 'hash'];
+
+  function parseConstructorString(input) {
+    const tokens = tokenize(input, false);
+    const result = { __proto__: null };
+    let componentStart = 0;
+    let tokenIndex = 0;
+    let tokenIncrement = 1;
+    let groupDepth = 0;
+    let bracketDepth = 0;
+    let protocolMatchesSpecial = false;
+    let state = kStateInit;
+
+    const safeToken = (i) => (i < tokens.length ? tokens[i] : tokens[tokens.length - 1]);
+    const isNonSpecialPatternChar = (i, value) => {
+      const token = safeToken(i);
+      return token.value === value &&
+        (token.type === kTokenChar || token.type === kTokenEscapedChar || token.type === kTokenInvalidChar);
+    };
+    const isSearchPrefix = () => {
+      if (isNonSpecialPatternChar(tokenIndex, '?')) {
+        return true;
+      }
+
+      if (tokens[tokenIndex].value !== '?') {
+        return false;
+      }
+
+      if (tokenIndex - 1 < 0) {
+        return true;
+      }
+
+      const previous = safeToken(tokenIndex - 1);
+      return !(previous.type === kTokenName || previous.type === kTokenRegexp ||
+               previous.type === kTokenClose || previous.type === kTokenAsterisk);
+    };
+    const makeComponentString = () => {
+      const token = tokens[tokenIndex];
+      const start = safeToken(componentStart).index;
+      return StringPrototypeSlice(input, start, token.index);
+    };
+    const rewind = () => {
+      tokenIndex = componentStart;
+      tokenIncrement = 0;
+    };
+    const has = (key) => result[key] !== undefined;
+    const changeState = (newState, skip) => {
+      if (state !== kStateInit && state !== kStateAuthority && state !== kStateDone) {
+        result[kStateKeys[state]] = makeComponentString();
+      }
+
+      if (state !== kStateInit && newState !== kStateDone) {
+        if ((state === kStateProtocol || state === kStateAuthority || state === kStateUsername ||
+             state === kStatePassword) &&
+            (newState === kStatePort || newState === kStatePathname || newState === kStateSearch ||
+             newState === kStateHash) && !has('hostname')) {
+          result.hostname = '';
+        }
+
+        if ((state === kStateProtocol || state === kStateAuthority || state === kStateUsername ||
+             state === kStatePassword || state === kStateHostname || state === kStatePort) &&
+            (newState === kStateSearch || newState === kStateHash) && !has('pathname')) {
+          result.pathname = protocolMatchesSpecial ? '/' : '';
+        }
+
+        if ((state === kStateProtocol || state === kStateAuthority || state === kStateUsername ||
+             state === kStatePassword || state === kStateHostname || state === kStatePort ||
+             state === kStatePathname) && newState === kStateHash && !has('search')) {
+          result.search = '';
+        }
+      }
+
+      state = newState;
+      tokenIndex += skip;
+      componentStart = tokenIndex;
+      tokenIncrement = 0;
+    };
+
+    while (tokenIndex < tokens.length) {
+      tokenIncrement = 1;
+      const token = tokens[tokenIndex];
+
+      if (token.type === kTokenEnd) {
+        if (state === kStateInit) {
+          rewind();
+
+          if (isNonSpecialPatternChar(tokenIndex, '#')) {
+            changeState(kStateHash, 1);
+          } else if (isSearchPrefix()) {
+            changeState(kStateSearch, 1);
+          } else {
+            changeState(kStatePathname, 0);
+          }
+
+          tokenIndex += tokenIncrement;
+          continue;
+        }
+
+        if (state === kStateAuthority) {
+          rewind();
+          state = kStateHostname;
+          tokenIndex += tokenIncrement;
+          continue;
+        }
+
+        changeState(kStateDone, 0);
+        break;
+      }
+
+      if (token.type === kTokenOpen) {
+        groupDepth++;
+        tokenIndex += tokenIncrement;
+        continue;
+      }
+
+      if (groupDepth > 0) {
+        if (token.type === kTokenClose) {
+          groupDepth--;
+        } else {
+          tokenIndex += tokenIncrement;
+          continue;
+        }
+      }
+
+      switch (state) {
+        case kStateInit:
+          if (isNonSpecialPatternChar(tokenIndex, ':')) {
+            rewind();
+            state = kStateProtocol;
+          }
+          break;
+
+        case kStateProtocol:
+          if (isNonSpecialPatternChar(tokenIndex, ':')) {
+            const protocolComponent = compileComponent(makeComponentString(),
+              (v) => canonicalize(kCanonProtocol, v), kDefaultOptions);
+            protocolMatchesSpecial = protocolMatchesSpecialScheme(protocolComponent);
+            let nextState = kStatePathname;
+            let skip = 1;
+
+            if (isNonSpecialPatternChar(tokenIndex + 1, '/') && isNonSpecialPatternChar(tokenIndex + 2, '/')) {
+              nextState = kStateAuthority;
+              skip = 3;
+            } else if (protocolMatchesSpecial) {
+              nextState = kStateAuthority;
+            }
+
+            changeState(nextState, skip);
+          }
+          break;
+
+        case kStateAuthority:
+          if (isNonSpecialPatternChar(tokenIndex, '@')) {
+            rewind();
+            state = kStateUsername;
+          } else if (isNonSpecialPatternChar(tokenIndex, '/') || isSearchPrefix() ||
+                     isNonSpecialPatternChar(tokenIndex, '#')) {
+            rewind();
+            state = kStateHostname;
+          }
+          break;
+
+        case kStateUsername:
+          if (isNonSpecialPatternChar(tokenIndex, ':')) {
+            changeState(kStatePassword, 1);
+          } else if (isNonSpecialPatternChar(tokenIndex, '@')) {
+            changeState(kStateHostname, 1);
+          }
+          break;
+
+        case kStatePassword:
+          if (isNonSpecialPatternChar(tokenIndex, '@')) {
+            changeState(kStateHostname, 1);
+          }
+          break;
+
+        case kStateHostname:
+          if (isNonSpecialPatternChar(tokenIndex, '[')) {
+            bracketDepth++;
+          } else if (isNonSpecialPatternChar(tokenIndex, ']')) {
+            bracketDepth--;
+          } else if (isNonSpecialPatternChar(tokenIndex, ':') && bracketDepth === 0) {
+            changeState(kStatePort, 1);
+          } else if (isNonSpecialPatternChar(tokenIndex, '/')) {
+            changeState(kStatePathname, 0);
+          } else if (isSearchPrefix()) {
+            changeState(kStateSearch, 1);
+          } else if (isNonSpecialPatternChar(tokenIndex, '#')) {
+            changeState(kStateHash, 1);
+          }
+          break;
+
+        case kStatePort:
+          if (isNonSpecialPatternChar(tokenIndex, '/')) {
+            changeState(kStatePathname, 0);
+          } else if (isSearchPrefix()) {
+            changeState(kStateSearch, 1);
+          } else if (isNonSpecialPatternChar(tokenIndex, '#')) {
+            changeState(kStateHash, 1);
+          }
+          break;
+
+        case kStatePathname:
+          if (isSearchPrefix()) {
+            changeState(kStateSearch, 1);
+          } else if (isNonSpecialPatternChar(tokenIndex, '#')) {
+            changeState(kStateHash, 1);
+          }
+          break;
+
+        case kStateSearch:
+          if (isNonSpecialPatternChar(tokenIndex, '#')) {
+            changeState(kStateHash, 1);
+          }
+          break;
+
+        default:
+          break;
+      }
+
+      tokenIndex += tokenIncrement;
+    }
+
+    if (has('hostname') && !has('port')) {
+      result.port = '';
+    }
+
+    return result;
+  }
+
+  // ---- URLPatternInit processing ----
+
+  // WebIDL URLPatternInit: USVString members, read in lexicographic order.
+  // Returns a null-prototype record of the members present.
+  const kInitMembers = ['baseURL', 'hash', 'hostname', 'password', 'pathname', 'port', 'protocol',
+                        'search', 'username'];
+
+  function toURLPatternInit(value, where) {
+    const dictionary = toDictionary(value, where);
+    const init = { __proto__: null };
+
+    if (dictionary === undefined) {
+      return init;
+    }
+
+    for (let i = 0; i < kInitMembers.length; i++) {
+      const member = dictionary[kInitMembers[i]];
+
+      if (member !== undefined) {
+        init[kInitMembers[i]] = toUSVString(member);
+      }
+    }
+
+    return init;
+  }
+
+  function isAbsolutePathname(input, type) {
+    if (input === '') {
+      return false;
+    }
+
+    if (input[0] === '/') {
+      return true;
+    }
+
+    if (type === 'url' || input.length < 2) {
+      return false;
+    }
+
+    return (input[0] === '\\' || input[0] === '{') && input[1] === '/';
+  }
+
+  function processBaseUrlString(input, type) {
+    return type === 'pattern' ? escapePatternString(input) : input;
+  }
+
+  // `base` is a full set of initial values (all null for patterns, all ""
+  // for matching).
+  function processInit(init, type, base) {
+    const result = { __proto__: null };
+
+    for (let i = 0; i < kComponentNames.length; i++) {
+      if (base[kComponentNames[i]] !== null) {
+        result[kComponentNames[i]] = base[kComponentNames[i]];
+      }
+    }
+
+    let baseUrl = null;
+    const has = (key) => init[key] !== undefined;
+
+    if (has('baseURL')) {
+      baseUrl = urlParse(init.baseURL, undefined);
+
+      if (baseUrl === null) {
+        throw typeError('URLPattern: baseURL is not a valid URL.');
+      }
+
+      const scheme = StringPrototypeSlice(baseUrl[kProtocol], 0, baseUrl[kProtocol].length - 1);
+
+      if (!has('protocol')) {
+        result.protocol = processBaseUrlString(scheme, type);
+      }
+
+      if (type !== 'pattern' && !has('protocol') && !has('hostname') && !has('port') && !has('username')) {
+        result.username = processBaseUrlString(baseUrl[kUsername], type);
+      }
+
+      if (type !== 'pattern' && !has('protocol') && !has('hostname') && !has('port') && !has('username') &&
+          !has('password')) {
+        result.password = processBaseUrlString(baseUrl[kPassword], type);
+      }
+
+      if (!has('protocol') && !has('hostname')) {
+        result.hostname = processBaseUrlString(baseUrl[kHostname], type);
+      }
+
+      if (!has('protocol') && !has('hostname') && !has('port')) {
+        result.port = baseUrl[kPort];
+      }
+
+      if (!has('protocol') && !has('hostname') && !has('port') && !has('pathname')) {
+        result.pathname = processBaseUrlString(baseUrl[kPathname], type);
+      }
+
+      if (!has('protocol') && !has('hostname') && !has('port') && !has('pathname') && !has('search')) {
+        result.search = processBaseUrlString(StringPrototypeSlice(baseUrl[kSearch], 1), type);
+      }
+
+      if (!has('protocol') && !has('hostname') && !has('port') && !has('pathname') && !has('search') &&
+          !has('hash')) {
+        result.hash = processBaseUrlString(StringPrototypeSlice(baseUrl[kHash], 1), type);
+      }
+    }
+
+    if (has('protocol')) {
+      let value = init.protocol;
+
+      if (value !== '' && value[value.length - 1] === ':') {
+        value = StringPrototypeSlice(value, 0, value.length - 1);
+      }
+
+      result.protocol = type === 'pattern' ? value : canonicalize(kCanonProtocol, value);
+    }
+
+    if (has('username')) {
+      result.username = type === 'pattern' ? init.username : canonicalize(kCanonUsername, init.username);
+    }
+
+    if (has('password')) {
+      result.password = type === 'pattern' ? init.password : canonicalize(kCanonPassword, init.password);
+    }
+
+    if (has('hostname')) {
+      result.hostname = type === 'pattern' ? init.hostname : canonicalize(kCanonHostname, init.hostname);
+    }
+
+    if (has('port')) {
+      result.port = type === 'pattern' ? init.port
+        : canonicalize(kCanonPort, init.port, result.protocol === undefined ? undefined : result.protocol);
+    }
+
+    if (has('pathname')) {
+      let pathname = init.pathname;
+
+      if (baseUrl !== null && !baseUrlHasOpaquePath(baseUrl) && !isAbsolutePathname(pathname, type)) {
+        const basePath = processBaseUrlString(baseUrl[kPathname], type);
+        const slash = StringPrototypeLastIndexOf(basePath, '/');
+
+        if (slash !== -1) {
+          pathname = StringPrototypeSlice(basePath, 0, slash + 1) + pathname;
+        }
+      }
+
+      if (type !== 'pattern') {
+        const protocol = result.protocol === undefined ? '' : result.protocol;
+        pathname = protocol === '' || kSpecialSchemes[protocol] !== undefined
+          ? canonicalize(kCanonPathname, pathname) : canonicalize(kCanonOpaquePathname, pathname);
+      }
+
+      result.pathname = pathname;
+    }
+
+    if (has('search')) {
+      let value = init.search;
+
+      if (value !== '' && value[0] === '?') {
+        value = StringPrototypeSlice(value, 1);
+      }
+
+      result.search = type === 'pattern' ? value : canonicalize(kCanonSearch, value);
+    }
+
+    if (has('hash')) {
+      let value = init.hash;
+
+      if (value !== '' && value[0] === '#') {
+        value = StringPrototypeSlice(value, 1);
+      }
+
+      result.hash = type === 'pattern' ? value : canonicalize(kCanonHash, value);
+    }
+
+    return result;
+  }
+
+  // A URL has an opaque path when it has no host and its path does not
+  // start with "/" (the serialization of a path list always does).
+  function baseUrlHasOpaquePath(parts) {
+    return !StringPrototypeStartsWith(parts[kHref], `${parts[kProtocol]}//`) &&
+      !StringPrototypeStartsWith(parts[kPathname], '/');
+  }
+
+  const kNullBase = {
+    __proto__: null, protocol: null, username: null, password: null, hostname: null, port: null,
+    pathname: null, search: null, hash: null,
+  };
+  const kEmptyBase = {
+    __proto__: null, protocol: '', username: '', password: '', hostname: '', port: '', pathname: '',
+    search: '', hash: '',
+  };
+
+  function isIPv6HostnamePattern(input) {
+    if (input.length < 2) {
+      return false;
+    }
+
+    return input[0] === '[' || ((input[0] === '{' || input[0] === '\\') && input[1] === '[');
+  }
+
+  // URLPattern -> { __proto__: null, protocol, username, ... (compiled
+  // components) }.
+  const urlPatterns = new WeakMapCtor();
+
+  function createUrlPattern(input, baseURL, ignoreCase) {
+    let init;
+
+    if (typeof input === 'string') {
+      init = parseConstructorString(input);
+
+      if (baseURL === undefined && init.protocol === undefined) {
+        throw typeError('URLPattern: a relative pattern string needs a base URL.');
+      }
+
+      if (baseURL !== undefined) {
+        init.baseURL = baseURL;
+      }
+    } else {
+      if (baseURL !== undefined) {
+        throw typeError('URLPattern: a base URL can only be given with a pattern string.');
+      }
+
+      init = input;
+    }
+
+    const processed = processInit(init, 'pattern', kNullBase);
+
+    for (let i = 0; i < kComponentNames.length; i++) {
+      if (processed[kComponentNames[i]] === undefined) {
+        processed[kComponentNames[i]] = '*';
+      }
+    }
+
+    if (kSpecialSchemes[processed.protocol] !== undefined &&
+        kSpecialSchemes[processed.protocol] === processed.port) {
+      processed.port = '';
+    }
+
+    const components = { __proto__: null };
+    components.protocol = compileComponent(processed.protocol, (v) => canonicalize(kCanonProtocol, v),
+                                           kDefaultOptions);
+    components.username = compileComponent(processed.username, (v) => canonicalize(kCanonUsername, v),
+                                           kDefaultOptions);
+    components.password = compileComponent(processed.password, (v) => canonicalize(kCanonPassword, v),
+                                           kDefaultOptions);
+    components.hostname = isIPv6HostnamePattern(processed.hostname)
+      ? compileComponent(processed.hostname, canonicalizeIPv6Hostname, kHostnameOptions)
+      : compileComponent(processed.hostname, (v) => canonicalize(kCanonHostname, v), kHostnameOptions);
+    components.port = compileComponent(processed.port, (v) => canonicalize(kCanonPort, v, undefined),
+                                       kDefaultOptions);
+    const compileOptions = withIgnoreCase(kDefaultOptions, ignoreCase);
+    components.pathname = protocolMatchesSpecialScheme(components.protocol)
+      ? compileComponent(processed.pathname, (v) => canonicalize(kCanonPathname, v),
+                         withIgnoreCase(kPathnameOptions, ignoreCase))
+      : compileComponent(processed.pathname, (v) => canonicalize(kCanonOpaquePathname, v), compileOptions);
+    components.search = compileComponent(processed.search, (v) => canonicalize(kCanonSearch, v),
+                                         compileOptions);
+    components.hash = compileComponent(processed.hash, (v) => canonicalize(kCanonHash, v), compileOptions);
+    return components;
+  }
+
+  // WebIDL URLPatternInput: (USVString or URLPatternInit).
+  function toURLPatternInput(value, where) {
+    return value === undefined || value === null || isObject(value)
+      ? toURLPatternInit(value, where) : toUSVString(value);
+  }
+
+  // URLPatternOptions: { boolean ignoreCase = false }.
+  function toURLPatternOptions(value, where) {
+    const dictionary = toDictionary(value, where);
+    return dictionary === undefined ? false : !!dictionary.ignoreCase;
+  }
+
+  // A plain object of a record or dictionary (properties defined, never
+  // set, so no setter on Object.prototype runs).
+  function defineData(object, key, value) {
+    ObjectDefineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
+  }
+
+  // The match steps: null, or the per-component match arrays and inputs.
+  function matchUrlPattern(components, input, baseURL) {
+    const inputs = newList();
+    listAppend(inputs, input);
+    let values;
+
+    if (typeof input !== 'string') {
+      if (baseURL !== undefined) {
+        throw typeError('URLPattern: a base URL can only be given with a URL string.');
+      }
+
+      try {
+        values = processInit(input, 'url', kEmptyBase);
+      } catch {
+        return null;
+      }
+    } else {
+      const parts = urlParse(input, baseURL);
+
+      if (baseURL !== undefined) {
+        listAppend(inputs, baseURL);
+      }
+
+      if (parts === null) {
+        return null;
+      }
+
+      values = {
+        __proto__: null,
+        protocol: StringPrototypeSlice(parts[kProtocol], 0, parts[kProtocol].length - 1),
+        username: parts[kUsername], password: parts[kPassword], hostname: parts[kHostname],
+        port: parts[kPort], pathname: parts[kPathname],
+        search: StringPrototypeSlice(parts[kSearch], 1), hash: StringPrototypeSlice(parts[kHash], 1),
+      };
+    }
+
+    const matches = { __proto__: null };
+
+    for (let i = 0; i < kComponentNames.length; i++) {
+      const name = kComponentNames[i];
+      const value = values[name] === undefined ? '' : values[name];
+      const match = RegExpPrototypeExec(components[name].regexp, value);
+
+      if (match === null) {
+        return null;
+      }
+
+      matches[name] = { __proto__: null, input: value, match };
+    }
+
+    return { __proto__: null, inputs, matches };
+  }
+
+  // The URLPatternInit dictionary of an input, as exec() returns it.
+  function initToObject(init) {
+    const object = {};
+
+    for (let i = 0; i < kInitMembers.length; i++) {
+      if (init[kInitMembers[i]] !== undefined) {
+        defineData(object, kInitMembers[i], init[kInitMembers[i]]);
+      }
+    }
+
+    return object;
+  }
+
+  const kResultMembers = ['hash', 'hostname', 'password', 'pathname', 'port', 'protocol', 'search', 'username'];
+
+  class URLPattern {
+    constructor(input = undefined, baseURL = undefined, options = undefined) {
+      // The overloads: (input, baseURL, options) when the second argument
+      // is not a dictionary (undefined, null or an object), else
+      // (input, options).
+      let base;
+      let opts;
+
+      if (arguments.length >= 2 && baseURL !== undefined && baseURL !== null && !isObject(baseURL)) {
+        base = baseURL;
+        opts = options;
+      } else {
+        opts = baseURL;
+      }
+
+      const convertedInput = toURLPatternInput(input, 'URLPattern constructor');
+      const convertedBase = base === undefined ? undefined : toUSVString(base);
+      const ignoreCase = toURLPatternOptions(opts, 'URLPattern constructor');
+      const self = platformObject(new.target, URLPattern.prototype);
+      WeakMapSet(urlPatterns, self, createUrlPattern(convertedInput, convertedBase, ignoreCase));
+      return self;
+    }
+
+    test(input = undefined, baseURL = undefined) {
+      const components = WeakMapGet(urlPatterns, this);
+
+      if (components === undefined) {
+        return notBranded('URLPattern', 'test', this, arguments);
+      }
+
+      const converted = toURLPatternInput(input, 'URLPattern.test');
+      const base = baseURL === undefined ? undefined : toUSVString(baseURL);
+      return matchUrlPattern(components, converted, base) !== null;
+    }
+
+    exec(input = undefined, baseURL = undefined) {
+      const components = WeakMapGet(urlPatterns, this);
+
+      if (components === undefined) {
+        return notBranded('URLPattern', 'exec', this, arguments);
+      }
+
+      const converted = toURLPatternInput(input, 'URLPattern.exec');
+      const base = baseURL === undefined ? undefined : toUSVString(baseURL);
+      const matched = matchUrlPattern(components, converted, base);
+
+      if (matched === null) {
+        return null;
+      }
+
+      const inputs = newList();
+
+      for (let i = 0; i < matched.inputs.length; i++) {
+        const item = matched.inputs[i];
+        listAppend(inputs, typeof item === 'string' ? item : initToObject(item));
+      }
+
+      const result = {};
+
+      for (let i = 0; i < kResultMembers.length; i++) {
+        const name = kResultMembers[i];
+
+        if (name === 'password') {
+          defineData(result, 'inputs', toArray(inputs));
+        }
+
+        const component = components[name];
+        const { input: value, match } = matched.matches[name];
+        const groups = {};
+
+        for (let g = 0; g < component.names.length; g++) {
+          defineData(groups, component.names[g], match[g + 1]);
+        }
+
+        const componentResult = {};
+        defineData(componentResult, 'groups', groups);
+        defineData(componentResult, 'input', value);
+        defineData(result, name, componentResult);
+      }
+
+      return result;
+    }
+
+    get protocol() {
+      const c = WeakMapGet(urlPatterns, this);
+      return c !== undefined ? c.protocol.patternString : notBranded('URLPattern', 'protocol', this, arguments);
+    }
+
+    get username() {
+      const c = WeakMapGet(urlPatterns, this);
+      return c !== undefined ? c.username.patternString : notBranded('URLPattern', 'username', this, arguments);
+    }
+
+    get password() {
+      const c = WeakMapGet(urlPatterns, this);
+      return c !== undefined ? c.password.patternString : notBranded('URLPattern', 'password', this, arguments);
+    }
+
+    get hostname() {
+      const c = WeakMapGet(urlPatterns, this);
+      return c !== undefined ? c.hostname.patternString : notBranded('URLPattern', 'hostname', this, arguments);
+    }
+
+    get port() {
+      const c = WeakMapGet(urlPatterns, this);
+      return c !== undefined ? c.port.patternString : notBranded('URLPattern', 'port', this, arguments);
+    }
+
+    get pathname() {
+      const c = WeakMapGet(urlPatterns, this);
+      return c !== undefined ? c.pathname.patternString : notBranded('URLPattern', 'pathname', this, arguments);
+    }
+
+    get search() {
+      const c = WeakMapGet(urlPatterns, this);
+      return c !== undefined ? c.search.patternString : notBranded('URLPattern', 'search', this, arguments);
+    }
+
+    get hash() {
+      const c = WeakMapGet(urlPatterns, this);
+      return c !== undefined ? c.hash.patternString : notBranded('URLPattern', 'hash', this, arguments);
+    }
+
+    get hasRegExpGroups() {
+      const c = WeakMapGet(urlPatterns, this);
+
+      if (c === undefined) {
+        return notBranded('URLPattern', 'hasRegExpGroups', this, arguments);
+      }
+
+      for (let i = 0; i < kComponentNames.length; i++) {
+        if (c[kComponentNames[i]].hasRegExpGroups) {
+          return true;
+        }
+      }
+
+      return false;
+    }
+  }
+
+  defineInterface(URLPattern, 'URLPattern', undefined);
 
   // ------------------------------------------------------------------
   // Uncaught errors and rejections, called by C++ (WebApis.cpp) in the

@@ -74,6 +74,8 @@ const char* const kWebApiGlobalNames[] = {
     // Phase 10.5
     "URL",
     "URLSearchParams",
+    // Phase 10.5.2
+    "URLPattern",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);
@@ -1733,6 +1735,70 @@ bool NativeFormEncode(JSContext* cx, unsigned argc, JS::Value* vp)
     return true;
 }
 
+// -------------------------------------------------------------------------
+// Phase 10.5.2: URLPattern (the pattern compiler is in WebApis.js)
+// -------------------------------------------------------------------------
+
+/// urlCanonicalize(kind, value, protocol) -> the canonical form of `value`
+/// as a URL component (runtime/Url.h's Canonical numbers), or null if it
+/// cannot be one. `protocol` is a string or undefined (the port steps only).
+bool NativeUrlCanonicalize(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+
+    if (args.length() < 3 || !args[0].isInt32() || args[0].toInt32() < 0 ||
+        args[0].toInt32() > static_cast<int32_t>(url::Canonical::Hash) || !args[1].isString() ||
+        !(args[2].isString() || args[2].isUndefined()))
+    {
+        return Misuse(cx, "urlCanonicalize");
+    }
+
+    JS::RootedString value(cx, args[1].toString());
+    Vector<char16_t> units;
+    Vector<char16_t> protocol;
+
+    if (!CopyUnits(cx, value, units))
+    {
+        return false;
+    }
+
+    if (args[2].isString())
+    {
+        JS::RootedString protocolString(cx, args[2].toString());
+
+        if (!CopyUnits(cx, protocolString, protocol))
+        {
+            return false;
+        }
+    }
+
+    url::Text out;
+    const url::Status status = url::Canonicalize(static_cast<url::Canonical>(args[0].toInt32()), units.Data(),
+                                                 units.Size(), protocol.Data(), protocol.Size(), out);
+
+    if (status == url::Status::OutOfMemory)
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+
+    if (status == url::Status::Failure)
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    JSString* str = NewByteString(cx, out.Data(), out.Size());
+
+    if (!str)
+    {
+        return false;
+    }
+
+    args.rval().setString(str);
+    return true;
+}
+
 const JSFunctionSpec kNatives[] = {
     JS_FN("makeError", NativeMakeError, 3, 0),
     JS_FN("forward", NativeForward, 4, 0),
@@ -1758,6 +1824,8 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("urlSetQuery", NativeUrlSetQuery, 2, 0),
     JS_FN("formParse", NativeFormParse, 1, 0),
     JS_FN("formEncode", NativeFormEncode, 1, 0),
+    // Phase 10.5.2
+    JS_FN("urlCanonicalize", NativeUrlCanonicalize, 3, 0),
     JS_FS_END,
 };
 

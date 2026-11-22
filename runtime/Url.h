@@ -115,6 +115,33 @@ bool SetEncodedQuery(
     const char* query,
     forge::core::Size count) noexcept;
 
+/// The canonicalization steps of the URL Pattern Standard (Phase 10.5.2):
+/// each runs the URL parser on a dummy URL, with a state override, and
+/// appends the resulting component to `out`. Failure means the value cannot
+/// be that component (URLPattern then throws a TypeError, or does not
+/// match). An empty value is returned unchanged without parsing.
+enum class Canonical
+{
+    Protocol,        // value + "://dummy.invalid/", then the scheme
+    Username,        // the userinfo percent-encode set
+    Password,
+    Hostname,        // the hostname state, on "https://dummy.invalid/"
+    Port,            // the port state; `protocol` (may be empty) is the scheme
+    Pathname,        // the path start state, on "https://dummy.invalid/"
+    OpaquePathname,  // the opaque path state
+    Search,          // the query state
+    Hash,            // the fragment state
+};
+
+[[nodiscard]]
+Status Canonicalize(
+    Canonical kind,
+    const char16_t* value,
+    forge::core::Size count,
+    const char16_t* protocol,
+    forge::core::Size protocolCount,
+    Text& out) noexcept;
+
 /// The application/x-www-form-urlencoded parser (URL Standard section 5.1)
 /// on the UTF-8 encoding of `input`. The names and values are appended to
 /// `out` as UTF-16, one after another (name, value, name, value...), and
