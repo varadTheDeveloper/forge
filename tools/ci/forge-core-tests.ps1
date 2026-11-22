@@ -46,6 +46,8 @@ $tests = @(
   @{ Name = "JsonTest";           Src = "..\runtime\JsonTest.cpp ..\runtime\Json.cpp $mem"; Inc = ".." },
   @{ Name = "ManifestTest";       Src = "..\runtime\ManifestTest.cpp ..\runtime\Manifest.cpp ..\runtime\Json.cpp $mem"; Inc = ".." },
   @{ Name = "EncodingTest";       Src = "..\runtime\EncodingTest.cpp ..\runtime\Encoding.cpp $mem"; Inc = ".." },
+  # Phase 10.5: reads tests\wpt\url\resources (it runs from forge-core\).
+  @{ Name = "UrlTest";            Src = "..\runtime\UrlTest.cpp ..\runtime\Url.cpp ..\runtime\Idna.cpp ..\runtime\Ucd.cpp ..\runtime\Encoding.cpp $mem"; Inc = ".." },
   @{ Name = "HostTest";           Src = "platform\HostTest.cpp platform\Unicode.cpp platform\Environment.cpp platform\Stdio.cpp platform\Win32Error.cpp $mem" }
 )
 
