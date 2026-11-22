@@ -141,3 +141,19 @@ export function cloneHere(value) {
     return e.name;
   }
 }
+
+// Phase 10.5: URL and URLSearchParams inside a package (frozen, their
+// iterator prototype too), and URL objects of another compartment.
+const packageUrl = new URL("https://Example.com/a?b=1");
+log("url: " + [typeof URL, typeof URLSearchParams, Object.isFrozen(URL.prototype),
+               Object.isFrozen(Object.getPrototypeOf(new URLSearchParams().keys())),
+               packageUrl.host, packageUrl.searchParams.get("b")].join(" "));
+
+export function makeUrl(s) {
+  return new URL(s);
+}
+
+export function readUrl(u) {
+  u.pathname = "/from-package";
+  return u.href + " " + u.searchParams.get("q");
+}
