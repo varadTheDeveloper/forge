@@ -692,6 +692,61 @@ declare global {
     toString(): string;
   }
 
+  interface URLPatternInit {
+    protocol?: string;
+    username?: string;
+    password?: string;
+    hostname?: string;
+    port?: string;
+    pathname?: string;
+    search?: string;
+    hash?: string;
+    baseURL?: string;
+  }
+
+  interface URLPatternOptions {
+    ignoreCase?: boolean;
+  }
+
+  interface URLPatternComponentResult {
+    input: string;
+    groups: Record<string, string | undefined>;
+  }
+
+  interface URLPatternResult {
+    inputs: Array<string | URLPatternInit>;
+    protocol: URLPatternComponentResult;
+    username: URLPatternComponentResult;
+    password: URLPatternComponentResult;
+    hostname: URLPatternComponentResult;
+    port: URLPatternComponentResult;
+    pathname: URLPatternComponentResult;
+    search: URLPatternComponentResult;
+    hash: URLPatternComponentResult;
+  }
+
+  /**
+   * A pattern over URLs, by the URL Pattern Standard (Phase 10.5.2): fixed
+   * text, named groups (`:id`), wildcards (`*`), regular expression groups
+   * (`(\\d+)`) and modifiers, per component. Patterns compile to the
+   * engine's own regular expressions.
+   */
+  class URLPattern {
+    constructor(input: string | URLPatternInit, baseURL: string, options?: URLPatternOptions);
+    constructor(input?: string | URLPatternInit, options?: URLPatternOptions);
+    test(input?: string | URLPatternInit, baseURL?: string): boolean;
+    exec(input?: string | URLPatternInit, baseURL?: string): URLPatternResult | null;
+    readonly protocol: string;
+    readonly username: string;
+    readonly password: string;
+    readonly hostname: string;
+    readonly port: string;
+    readonly pathname: string;
+    readonly search: string;
+    readonly hash: string;
+    readonly hasRegExpGroups: boolean;
+  }
+
   /** application/x-www-form-urlencoded name-value pairs (Phase 10.5). */
   class URLSearchParams {
     constructor(init?: Iterable<readonly [string, string] | readonly string[]> | Record<string, string> | string | URLSearchParams);
