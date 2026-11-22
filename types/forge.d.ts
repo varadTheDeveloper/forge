@@ -666,6 +666,53 @@ declare global {
   }
 
   /**
+   * A URL, parsed by the WHATWG URL Standard (Phase 10.5). The constructor
+   * throws a TypeError for a string that is not a valid URL; URL.parse()
+   * returns null instead. Hosts are internationalized (UTS #46) with the
+   * Unicode version of the engine.
+   */
+  class URL {
+    constructor(url: string, base?: string | URL);
+    static parse(url: string, base?: string | URL): URL | null;
+    static canParse(url: string, base?: string | URL): boolean;
+    href: string;
+    readonly origin: string;
+    protocol: string;
+    username: string;
+    password: string;
+    host: string;
+    hostname: string;
+    port: string;
+    pathname: string;
+    search: string;
+    /** The same object every time; changing it changes `search`. */
+    readonly searchParams: URLSearchParams;
+    hash: string;
+    toJSON(): string;
+    toString(): string;
+  }
+
+  /** application/x-www-form-urlencoded name-value pairs (Phase 10.5). */
+  class URLSearchParams {
+    constructor(init?: Iterable<readonly [string, string] | readonly string[]> | Record<string, string> | string | URLSearchParams);
+    readonly size: number;
+    append(name: string, value: string): void;
+    delete(name: string, value?: string): void;
+    get(name: string): string | null;
+    getAll(name: string): string[];
+    has(name: string, value?: string): boolean;
+    set(name: string, value: string): void;
+    /** A stable sort by name, in UTF-16 code units. */
+    sort(): void;
+    forEach(callback: (value: string, key: string, parent: URLSearchParams) => void, thisArg?: any): void;
+    entries(): IterableIterator<[string, string]>;
+    keys(): IterableIterator<string>;
+    values(): IterableIterator<string>;
+    [Symbol.iterator](): IterableIterator<[string, string]>;
+    toString(): string;
+  }
+
+  /**
    * The global object's events. "error" (an uncaught exception) and
    * "unhandledrejection" are cancellable: a listener that cancels one keeps
    * the program running. Inside a package these never fire: only the
