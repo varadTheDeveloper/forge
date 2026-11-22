@@ -9,7 +9,8 @@ Usage (from the repository root):
 
     python tools/wpt-coverage.py --check
         Offline (CI): every Forge check the record names exists in its test
-        file, and every subtest that is not covered has a reason.
+        file, every subtest that is not covered has a reason, and every WPT
+        data file Forge vendors ("vendored", Phase 10.5) is unchanged.
 
     python tools/wpt-coverage.py --upstream WPT_CLONE [--commit SHA]
         Maintainer use: reads the tracked WPT files AS TEXT from a git clone
@@ -66,6 +67,20 @@ def check(record):
         if "not_applicable" in entry:
             if not entry["not_applicable"].strip():
                 problems.append(f"{wpt_path}: not_applicable needs a reason")
+            continue
+
+        # A WPT data file (JSON) that Forge's tests read, vendored unchanged
+        # (data, never code: decision D29).
+        if "vendored" in entry:
+            vendored = os.path.join(ROOT, entry["vendored"])
+
+            if not os.path.exists(vendored):
+                problems.append(f"{wpt_path}: vendored copy {entry['vendored']!r} does not exist")
+            else:
+                with open(vendored, "rb") as f:
+                    if hashlib.sha1(f.read()).hexdigest() != entry["sha1"]:
+                        problems.append(f"{wpt_path}: vendored copy {entry['vendored']!r} differs "
+                                        f"from the pinned WPT file")
             continue
 
         forge_file = entry.get("forge")
@@ -135,7 +150,7 @@ def compare(record, clone, commit):
         if hashlib.sha1(data).hexdigest() != entry["sha1"]:
             problems.append(f"{wpt_path}: changed since the pinned commit; review it")
 
-        if "not_applicable" in entry:
+        if "not_applicable" in entry or "vendored" in entry:
             continue
 
         text = data.decode("utf-8")
@@ -173,9 +188,10 @@ def main():
     skipped = sum(1 for e in record["files"].values() if "subtests" in e
                   for v in e["subtests"].values() if isinstance(v, dict))
     files_skipped = sum(1 for e in record["files"].values() if "not_applicable" in e)
+    vendored = sum(1 for e in record["files"].values() if "vendored" in e)
     print(f"wpt-coverage: {covered} subtests covered, {skipped} not applicable, "
-          f"{files_skipped} files not applicable, {len(problems)} problems "
-          f"(WPT {record['wpt_commit'][:12]})")
+          f"{files_skipped} files not applicable, {vendored} data files vendored, "
+          f"{len(problems)} problems (WPT {record['wpt_commit'][:12]})")
     return 1 if problems else 0
 
 
