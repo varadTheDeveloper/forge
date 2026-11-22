@@ -68,6 +68,18 @@ const made: MessageEvent<string> = new MessageEvent("message", { data: "d", port
 void made.source;
 // @ts-expect-error  MessagePort has no constructor
 new MessagePort();
+// Phase 10.5: URL and URLSearchParams.
+const u = new URL("../x?a=1", "https://example.com/dir/");
+const maybe: URL | null = URL.parse("nope");
+const ok: boolean = URL.canParse("https://h/");
+u.searchParams.append("b", "2");
+for (const [k, v] of u.searchParams) { void k.length; void v.length; }
+const sp = new URLSearchParams({ a: "1" });
+const fromPairs = new URLSearchParams([["a", "1"], ["b", "2"]]);
+const first: string | null = sp.get("a");
+void maybe; void ok; void first; void fromPairs.size; void u.origin;
+// @ts-expect-error  origin is read-only
+u.origin = "x";
 
 // @ts-expect-error  the signal option takes an AbortSignal
 target.addEventListener("x", () => {}, { signal: controller });
