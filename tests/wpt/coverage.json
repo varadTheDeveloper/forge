@@ -4,7 +4,8 @@
   "tracked_directories": [
     "dom/abort",
     "webmessaging/message-channels",
-    "html/webappapis/structured-clone"
+    "html/webappapis/structured-clone",
+    "url"
   ],
   "not_yet_recorded": "The WPT cases transcribed in Phases 10.1 and 10.2 (tests/web-apis.js, tests/web-events.js) predate this record and are to be added to it.",
   "files": {
@@ -664,6 +665,551 @@
         "Length-tracking DataView is transferable": "Length-tracking DataView is transferable",
         "Transferring OOB TypedArray throws": "Transferring OOB TypedArray throws",
         "Transferring OOB DataView throws": "Transferring OOB DataView throws"
+      }
+    },
+    "url/resources/urltestdata.json": {
+      "sha1": "73978e13347d11446bf0e57eaf7cc71780f2f209",
+      "vendored": "tests/wpt/url/resources/urltestdata.json",
+      "note": "WPT data, read by tests/web-url-data.js and runtime/UrlTest.cpp."
+    },
+    "url/resources/urltestdata-javascript-only.json": {
+      "sha1": "046512e766075da66969f29d6294430987bbaa03",
+      "vendored": "tests/wpt/url/resources/urltestdata-javascript-only.json",
+      "note": "WPT data, read by tests/web-url-data.js and runtime/UrlTest.cpp."
+    },
+    "url/resources/setters_tests.json": {
+      "sha1": "40ec9824a533375b9d5ff0d8036e703f3d88b736",
+      "vendored": "tests/wpt/url/resources/setters_tests.json",
+      "note": "WPT data, read by tests/web-url-data.js and runtime/UrlTest.cpp."
+    },
+    "url/resources/IdnaTestV2.json": {
+      "sha1": "d7d642d0c4979e4460983ef9ab5be71737a49cb6",
+      "vendored": "tests/wpt/url/resources/IdnaTestV2.json",
+      "note": "WPT data, read by tests/web-url-data.js and runtime/UrlTest.cpp."
+    },
+    "url/resources/IdnaTestV2-removed.json": {
+      "sha1": "0e0817744fb49b6e551288d080e076c7f954452e",
+      "vendored": "tests/wpt/url/resources/IdnaTestV2-removed.json",
+      "note": "WPT data, read by tests/web-url-data.js and runtime/UrlTest.cpp."
+    },
+    "url/resources/toascii.json": {
+      "sha1": "421ddae968de4991a1a0d94bed79119afe17c555",
+      "vendored": "tests/wpt/url/resources/toascii.json",
+      "note": "WPT data, read by tests/web-url-data.js and runtime/UrlTest.cpp."
+    },
+    "url/README.md": {
+      "sha1": "9479009e5ebe7d6acb35a9c061a09ac565a0e32b",
+      "not_applicable": "Documentation of the WPT folder."
+    },
+    "url/a-element-origin-xhtml.xhtml": {
+      "sha1": "98cb1c24f764b09c431bd4a9a51c45ec9b303a01",
+      "not_applicable": "Needs a document (<a> elements in XHTML)."
+    },
+    "url/a-element-origin.html": {
+      "sha1": "879e8ff2bd3a667373ba2a0dcf5d7efb184fe7c0",
+      "not_applicable": "Needs a document (<a> elements)."
+    },
+    "url/a-element-xhtml.xhtml": {
+      "sha1": "d767c58063a200f365e2cf4115de36501fb0b524",
+      "not_applicable": "Needs a document (<a> elements in XHTML)."
+    },
+    "url/a-element.html": {
+      "sha1": "326d7fc6bbe9535417858148356a95d810922483",
+      "not_applicable": "Needs a document (<a> elements)."
+    },
+    "url/data-uri-fragment.html": {
+      "sha1": "2db7660e8dab868a2dc771a3a702832b8978a980",
+      "not_applicable": "Needs a document that navigates to a data: URL."
+    },
+    "url/failure.html": {
+      "sha1": "296bc38e1cf9c7895709503c702239240a7c1530",
+      "not_applicable": "Needs a document (<a>, <area>, location, window.open, XMLHttpRequest, WebSocket and so on) for the failure cases; the URL API part of each case is in url-constructor.any.js, which Forge runs."
+    },
+    "url/javascript-urls.window.js": {
+      "sha1": "41222469cc674c79b63dd234d99fe8ef43e80d40",
+      "not_applicable": "Needs a window that navigates to javascript: URLs."
+    },
+    "url/percent-encoding.window.js": {
+      "sha1": "dd40dd09628c139a382c06d3342d8c2240702ad9",
+      "not_applicable": "Needs documents in other encodings (iframes served by a Python handler); Forge always uses UTF-8 for queries (runtime/Url.h)."
+    },
+    "url/resources/a-element-origin.js": {
+      "sha1": "9f827a934d140402ac1389aacb18a61d141e0c48",
+      "not_applicable": "A helper file of the <a> element tests above."
+    },
+    "url/resources/a-element.js": {
+      "sha1": "b14b8063fc684db19bdd6182933d99aff52c4976",
+      "not_applicable": "A helper file of the <a> element tests above."
+    },
+    "url/resources/percent-encoding.json": {
+      "sha1": "99b2364bc9834449611b8ba97e761e547537e93c",
+      "not_applicable": "The data of percent-encoding.window.js (documents in other encodings), which does not apply."
+    },
+    "url/resources/percent-encoding.py": {
+      "sha1": "93956b61e2a0d0b7387c3938d484f61048c76872",
+      "not_applicable": "A server handler of percent-encoding.window.js, which does not apply."
+    },
+    "url/url-setters-a-area.window.js": {
+      "sha1": "984fed207c8f4385cfda5731a4d93206c1383ac9",
+      "not_applicable": "Needs a document (<a> and <area> elements); url-setters.any.js runs the same data on URL."
+    },
+    "url/tools/IdnaTestV2-compare.py": {
+      "sha1": "cd068a4a26fd9837e089855564b802781e85aee5",
+      "not_applicable": "A maintainer script that generates IdnaTestV2-removed.json."
+    },
+    "url/tools/IdnaTestV2-parser.py": {
+      "sha1": "749a49b1e2ed43b8f1e370ddcd05fe89c7714d2f",
+      "not_applicable": "A maintainer script that generates IdnaTestV2.json from Unicode data."
+    },
+    "url/idlharness.any.js": {
+      "sha1": "0d095011dd8e29be0e4510198e4817b0596c388d",
+      "not_applicable": "Runs idlharness.js, WPT's WebIDL checker (third-party code, decision D29). Forge checks the interface shape itself in tests/web-url.js (the check 'URL and URLSearchParams interface shape')."
+    },
+    "url/IdnaTestV2.any.js": {
+      "sha1": "590d0ec023d052aa70444328876a2050df4f54aa",
+      "forge": "tests/web-url-data.js",
+      "expand": {
+        "ToASCII(\"${idnaTest.input}\")${idnaTest.comment ? \" \" + idnaTest.comment : \"\"}": [
+          "ToASCII (every case of IdnaTestV2.json)"
+        ]
+      },
+      "note": "One subtest per case of the data file; one Forge check runs them all and names each failure. 7 cases of IdnaTestV2.json at the pinned commit come from a newer Unicode than the engine's 17.0.0 (code points unassigned in 17.0.0, so disallowed); Forge follows the engine's version and skips them (tests/web-url-data.js, runtime/UrlTest.cpp).",
+      "subtests": {
+        "ToASCII (every case of IdnaTestV2.json)": "IdnaTestV2: every case of IdnaTestV2.json"
+      }
+    },
+    "url/IdnaTestV2-removed.any.js": {
+      "sha1": "34d47bddf657a24ad8290922c5e74c420a8f1c21",
+      "forge": "tests/web-url-data.js",
+      "expand": {
+        "ToASCII(\"${idnaTest.input}\")${idnaTest.comment ? \" \" + idnaTest.comment : \"\"}": [
+          "ToASCII (every case of IdnaTestV2-removed.json)"
+        ]
+      },
+      "subtests": {
+        "ToASCII (every case of IdnaTestV2-removed.json)": "IdnaTestV2-removed: every case of IdnaTestV2-removed.json"
+      }
+    },
+    "url/url-constructor.any.js": {
+      "sha1": "f09d19a446a54cb5420e46abe1178222a797e529",
+      "forge": "tests/web-url-data.js",
+      "expand": {
+        "Parsing: <${expected.input}> ${base ? \"against <\" + base + \">\" : \"without base\"}": [
+          "Parsing (every case of urltestdata.json and urltestdata-javascript-only.json)"
+        ]
+      },
+      "subtests": {
+        "Parsing (every case of urltestdata.json and urltestdata-javascript-only.json)": "url-constructor: every case of urltestdata.json and urltestdata-javascript-only.json"
+      }
+    },
+    "url/url-origin.any.js": {
+      "sha1": "84b4abca5dcb35391f60ce23ec3cbe3c480724d3",
+      "forge": "tests/web-url-data.js",
+      "expand": {
+        "Origin parsing: <${expected.input}> ${base ? \"against <\" + base + \">\" : \"without base\"}": [
+          "Origin parsing (every case with an origin)"
+        ]
+      },
+      "subtests": {
+        "Origin parsing (every case with an origin)": "url-origin: every case with an origin"
+      }
+    },
+    "url/url-setters.any.js": {
+      "sha1": "eec3e34d84dd21b36d41cc383020ebadea368d68",
+      "forge": "tests/web-url-data.js",
+      "expand": {
+        "URL: ${name}": [
+          "URL: Setting (every case of setters_tests.json)"
+        ]
+      },
+      "subtests": {
+        "URL: Setting (every case of setters_tests.json)": "url-setters: every case of setters_tests.json"
+      }
+    },
+    "url/toascii.window.js": {
+      "sha1": "a9d1b877348930474f8fc876009adb8c679bc259",
+      "forge": "tests/web-url-data.js",
+      "name_patterns": [
+        "\\}, ()(hostTest\\.input \\+ \" \\(using \" \\+ typeName\\[type\\] \\+ \"\\)\")\\)",
+        "\\}, ()(hostTest\\.input \\+ \" \\(using \" \\+ typeName\\[type\\] \\+ \"\\.\" \\+ val \\+ \"\\)\")\\)"
+      ],
+      "expand": {
+        "hostTest.input + \" (using \" + typeName[type] + \")\"": [
+          "ToASCII using URL (every case of toascii.json)",
+          "ToASCII using <a> and <area> (every case of toascii.json)"
+        ],
+        "hostTest.input + \" (using \" + typeName[type] + \".\" + val + \")\"": [
+          "ToASCII using URL.host and URL.hostname (every case of toascii.json)",
+          "ToASCII using <a>.host, <a>.hostname, <area>.host and <area>.hostname (every case of toascii.json)"
+        ]
+      },
+      "subtests": {
+        "ToASCII using URL (every case of toascii.json)": "toascii: every case of toascii.json, with URL",
+        "ToASCII using URL.host and URL.hostname (every case of toascii.json)": "toascii: every case of toascii.json, with URL",
+        "ToASCII using <a> and <area> (every case of toascii.json)": {
+          "not_applicable": "Needs a document (<a> and <area> elements)."
+        },
+        "ToASCII using <a>.host, <a>.hostname, <area>.host and <area>.hostname (every case of toascii.json)": {
+          "not_applicable": "Needs a document (<a> and <area> elements)."
+        }
+      }
+    },
+    "url/historical.any.js": {
+      "sha1": "5d72633bf57580e3553a35d12a53155aa62078d4",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "searchParams on location object": {
+          "not_applicable": "Forge has no location object."
+        },
+        "<a> and <area>.searchParams should be undefined": {
+          "not_applicable": "Needs a document (<a> and <area> elements)."
+        },
+        "Setting URL's href attribute and base URLs": "Setting URL's href attribute and base URLs",
+        "URL.domainToASCII should be undefined": "URL.domainToASCII should be undefined",
+        "URL.domainToUnicode should be undefined": "URL.domainToUnicode should be undefined",
+        "URL: no structured serialize/deserialize support": "URL: no structured serialize/deserialize support",
+        "URLSearchParams: no structured serialize/deserialize support": "URLSearchParams: no structured serialize/deserialize support",
+        "Constructor only takes strings": "Constructor only takes strings"
+      }
+    },
+    "url/url-searchparams.any.js": {
+      "sha1": "d3289e777a18ecb12d0f2c15649da0e78b9ff26f",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "URL.searchParams getter": "URL.searchParams getter",
+        "URL.searchParams updating, clearing": "URL.searchParams updating, clearing",
+        "URL.searchParams setter, invalid values": "URL.searchParams setter, invalid values",
+        "URL.searchParams and URL.search setters, update propagation": "URL.searchParams and URL.search setters, update propagation"
+      }
+    },
+    "url/url-setters-lone-surrogates.any.js": {
+      "sha1": "873c980f5ddc0489438438f3e050745fca101904",
+      "forge": "tests/web-url.js",
+      "expand": {
+        "Setting ${property} to a value with lone surrogates": [
+          "Setting pathname to a value with lone surrogates",
+          "Setting search to a value with lone surrogates",
+          "Setting hash to a value with lone surrogates",
+          "Setting host to a value with lone surrogates",
+          "Setting hostname to a value with lone surrogates"
+        ]
+      },
+      "subtests": {
+        "Setting pathname to a value with lone surrogates": "Setting pathname to a value with lone surrogates",
+        "Setting search to a value with lone surrogates": "Setting search to a value with lone surrogates",
+        "Setting hash to a value with lone surrogates": "Setting hash to a value with lone surrogates",
+        "Setting host to a value with lone surrogates": "Setting host to a value with lone surrogates",
+        "Setting hostname to a value with lone surrogates": "Setting hostname to a value with lone surrogates"
+      }
+    },
+    "url/url-setters-stripping.any.js": {
+      "sha1": "3e206528ec6cdce1ddc7784ee55781b441c5dab1",
+      "forge": "tests/web-url.js",
+      "expand": {
+        "Setting protocol with leading ${cpReference} (${scheme}:)": [
+          "Setting protocol with leading ${cpReference} (${scheme}:) (every generated case)"
+        ],
+        "Setting protocol with ${cpReference} before inserted colon (${scheme}:)": [
+          "Setting protocol with ${cpReference} before inserted colon (${scheme}:) (every generated case)"
+        ],
+        "Setting ${property} with ${type} ${cpReference} (${scheme}:)": [
+          "Setting ${property} with ${type} ${cpReference} (${scheme}:) (every generated case)"
+        ],
+        "Setting host with ${type} ${cpReference} (${scheme}:)": [
+          "Setting host with ${type} ${cpReference} (${scheme}:) (every generated case)"
+        ],
+        "Setting hostname with ${type} ${cpReference} (${scheme}:)": [
+          "Setting hostname with ${type} ${cpReference} (${scheme}:) (every generated case)"
+        ],
+        "Setting port with leading ${cpReference} (${scheme}:)": [
+          "Setting port with leading ${cpReference} (${scheme}:) (every generated case)"
+        ],
+        "Setting port with middle ${cpReference} (${scheme}:)": [
+          "Setting port with middle ${cpReference} (${scheme}:) (every generated case)"
+        ],
+        "Setting port with trailing ${cpReference} (${scheme}:)": [
+          "Setting port with trailing ${cpReference} (${scheme}:) (every generated case)"
+        ],
+        "Setting search with ${type} ${cpReference} updates ${searchParamsFirst ? \"previously obtained \" : \"\"}searchParams (${scheme}:)": [
+          "Setting search with ${type} ${cpReference} updates ${searchParamsFirst ? \"previously obtained \" : \"\"}searchParams (${scheme}:) (every generated case)"
+        ]
+      },
+      "note": "Each subtest is generated for two schemes and five code points; one Forge check per family runs every generated case and names each failure by its WPT name.",
+      "subtests": {
+        "Setting protocol with leading ${cpReference} (${scheme}:) (every generated case)": "stripping: protocol with leading code point",
+        "Setting protocol with ${cpReference} before inserted colon (${scheme}:) (every generated case)": "stripping: protocol before inserted colon",
+        "Setting ${property} with ${type} ${cpReference} (${scheme}:) (every generated case)": "stripping: username, password, pathname, search, hash",
+        "Setting host with ${type} ${cpReference} (${scheme}:) (every generated case)": "stripping: host",
+        "Setting hostname with ${type} ${cpReference} (${scheme}:) (every generated case)": "stripping: hostname",
+        "Setting port with leading ${cpReference} (${scheme}:) (every generated case)": "stripping: port with leading code point",
+        "Setting port with middle ${cpReference} (${scheme}:) (every generated case)": "stripping: port with middle code point",
+        "Setting port with trailing ${cpReference} (${scheme}:) (every generated case)": "stripping: port with trailing code point",
+        "Setting search with ${type} ${cpReference} updates ${searchParamsFirst ? \"previously obtained \" : \"\"}searchParams (${scheme}:) (every generated case)": "stripping: search updates searchParams"
+      }
+    },
+    "url/url-statics-canparse.any.js": {
+      "sha1": "e373f03186c44b8005fd26089799fb58e85e8fec",
+      "forge": "tests/web-url.js",
+      "expand": {
+        "URL.canParse(${url}, ${base})": [
+          "URL.canParse(undefined, undefined)",
+          "URL.canParse(aaa:b, undefined)",
+          "URL.canParse(undefined, aaa:b)",
+          "URL.canParse(undefined, https://test:test/)",
+          "URL.canParse(aaa:/b, undefined)",
+          "URL.canParse(undefined, aaa:/b)",
+          "URL.canParse(https://test:test, undefined)",
+          "URL.canParse(a, https://b/)"
+        ]
+      },
+      "subtests": {
+        "URL.canParse(undefined, undefined)": "URL.canParse(undefined, undefined)",
+        "URL.canParse(aaa:b, undefined)": "URL.canParse(aaa:b, undefined)",
+        "URL.canParse(undefined, aaa:b)": "URL.canParse(undefined, aaa:b)",
+        "URL.canParse(undefined, https://test:test/)": "URL.canParse(undefined, https://test:test/)",
+        "URL.canParse(aaa:/b, undefined)": "URL.canParse(aaa:/b, undefined)",
+        "URL.canParse(undefined, aaa:/b)": "URL.canParse(undefined, aaa:/b)",
+        "URL.canParse(https://test:test, undefined)": "URL.canParse(https://test:test, undefined)",
+        "URL.canParse(a, https://b/)": "URL.canParse(a, https://b/)"
+      }
+    },
+    "url/url-statics-parse.any.js": {
+      "sha1": "f5137875525ba05799ba64a603a90d5ce50b899e",
+      "forge": "tests/web-url.js",
+      "expand": {
+        "URL.parse(${url}, ${base})": [
+          "URL.parse(undefined, undefined)",
+          "URL.parse(aaa:b, undefined)",
+          "URL.parse(undefined, aaa:b)",
+          "URL.parse(aaa:/b, undefined)",
+          "URL.parse(undefined, aaa:/b)",
+          "URL.parse(https://test:test, undefined)",
+          "URL.parse(a, https://b/)"
+        ]
+      },
+      "subtests": {
+        "URL.parse(undefined, undefined)": "URL.parse(undefined, undefined)",
+        "URL.parse(aaa:b, undefined)": "URL.parse(aaa:b, undefined)",
+        "URL.parse(undefined, aaa:b)": "URL.parse(undefined, aaa:b)",
+        "URL.parse(aaa:/b, undefined)": "URL.parse(aaa:/b, undefined)",
+        "URL.parse(undefined, aaa:/b)": "URL.parse(undefined, aaa:/b)",
+        "URL.parse(https://test:test, undefined)": "URL.parse(https://test:test, undefined)",
+        "URL.parse(a, https://b/)": "URL.parse(a, https://b/)",
+        "URL.parse() should return a unique object": "URL.parse() should return a unique object"
+      }
+    },
+    "url/url-tojson.any.js": {
+      "sha1": "b32cdbc2b4abf05046a8031e3f7d864280244ddc",
+      "forge": "tests/web-url.js",
+      "note": "One unnamed subtest (testharness.js names it after the test's title); covered by the check 'url-tojson'.",
+      "subtests": {}
+    },
+    "url/urlencoded-parser.any.js": {
+      "sha1": "fbc6aa0761baf159a5ef626e16738a0a85f98914",
+      "forge": "tests/web-url.js",
+      "name_patterns": [
+        "\\}, (\")(URLSearchParams constructed with: )\" \\+ val\\.input\\)",
+        "\\}, (\")(request\\.formData\\(\\) with input: )\" \\+ val\\.input\\)",
+        "\\}, (\")(response\\.formData\\(\\) with input: )\" \\+ val\\.input\\)"
+      ],
+      "expand": {
+        "URLSearchParams constructed with: ": [
+          "URLSearchParams constructed with: (every case)"
+        ],
+        "request.formData() with input: ": [
+          "request.formData() with input: (every case)"
+        ],
+        "response.formData() with input: ": [
+          "response.formData() with input: (every case)"
+        ]
+      },
+      "subtests": {
+        "URLSearchParams constructed with: (every case)": "URLSearchParams constructed with: (every case)",
+        "request.formData() with input: (every case)": {
+          "not_applicable": "Needs fetch (Request), which is not in Forge yet."
+        },
+        "response.formData() with input: (every case)": {
+          "not_applicable": "Needs fetch (Response), which is not in Forge yet."
+        }
+      }
+    },
+    "url/urlsearchparams-append.any.js": {
+      "sha1": "13a70f382adc80bfe375cb6e4faee0f69583f361",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "Append same name": "Append same name",
+        "Append empty strings": "Append empty strings",
+        "Append null": "Append null",
+        "Append multiple": "Append multiple"
+      }
+    },
+    "url/urlsearchparams-delete.any.js": {
+      "sha1": "bb319a4ecabc91a11f24a89c92129edcb758799d",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "Delete basics": "Delete basics",
+        "Deleting appended multiple": "Deleting appended multiple",
+        "Deleting all params removes ? from URL": "Deleting all params removes ? from URL",
+        "Removing non-existent param removes ? from URL": "Removing non-existent param removes ? from URL",
+        "Changing the query of a URL with an opaque path with trailing spaces": "Changing the query of a URL with an opaque path with trailing spaces",
+        "Changing the query of a URL with an opaque path with trailing spaces and a fragment": "Changing the query of a URL with an opaque path with trailing spaces and a fragment",
+        "Two-argument delete()": "Two-argument delete()",
+        "Two-argument delete() respects undefined as second arg": "Two-argument delete() respects undefined as second arg"
+      }
+    },
+    "url/urlsearchparams-foreach.any.js": {
+      "sha1": "c5a5902472b550d8207c8d148501fd6826f6c84c",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "ForEach Check": "ForEach Check",
+        "For-of Check": "For-of Check",
+        "empty": "empty",
+        "delete next param during iteration": "delete next param during iteration",
+        "delete current param during iteration": "delete current param during iteration",
+        "delete every param seen during iteration": "delete every param seen during iteration",
+        "keys(), values() and entries()": "keys(), values() and entries()",
+        "ForEach passes the URLSearchParams object": "ForEach passes the URLSearchParams object"
+      }
+    },
+    "url/urlsearchparams-get.any.js": {
+      "sha1": "d12994535270260fe523ed5ca2fb0b4c7bac121c",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "Get basics": "Get basics",
+        "More get() basics": "More get() basics"
+      }
+    },
+    "url/urlsearchparams-getall.any.js": {
+      "sha1": "6a9b6530d75bec0ca35b703e77adfc5202cf545b",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "getAll() basics": "getAll() basics",
+        "getAll() multiples": "getAll() multiples"
+      }
+    },
+    "url/urlsearchparams-has.any.js": {
+      "sha1": "eed686bff327e04a4905802ce3324da973a29500",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "Has basics": "Has basics",
+        "has() following delete()": "has() following delete()",
+        "Two-argument has()": "Two-argument has()",
+        "Two-argument has() respects undefined as second arg": "Two-argument has() respects undefined as second arg"
+      }
+    },
+    "url/urlsearchparams-set.any.js": {
+      "sha1": "afae80f5b1073b0da05bc8d13de011113ebe6c06",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "Set basics": "Set basics",
+        "URLSearchParams.set": "URLSearchParams.set"
+      }
+    },
+    "url/urlsearchparams-size.any.js": {
+      "sha1": "3f9aa261df4b5715aa1697b4a5ba96685a19258c",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "URLSearchParams's size and deletion": "URLSearchParams's size and deletion",
+        "URLSearchParams's size and addition": "URLSearchParams's size and addition",
+        "URLSearchParams's size when obtained from a URL": "URLSearchParams's size when obtained from a URL",
+        "URLSearchParams's size when obtained from a URL and using .search": "URLSearchParams's size when obtained from a URL and using .search"
+      }
+    },
+    "url/urlsearchparams-stringifier.any.js": {
+      "sha1": "40b61c7a9f9781179548e986643569a5f472153a",
+      "forge": "tests/web-url.js",
+      "subtests": {
+        "Serialize space": "Serialize space",
+        "Serialize empty value": "Serialize empty value",
+        "Serialize empty name": "Serialize empty name",
+        "Serialize empty name and value": "Serialize empty name and value",
+        "Serialize +": "Serialize +",
+        "Serialize =": "Serialize =",
+        "Serialize &": "Serialize &",
+        "Serialize *-._": "Serialize *-._",
+        "Serialize %": "Serialize %",
+        "Serialize \\0": "Serialize \\0",
+        "Serialize uD83DuDCA9": "Serialize uD83DuDCA9",
+        "URLSearchParams.toString": "URLSearchParams.toString",
+        "URLSearchParams connected to URL": "URLSearchParams connected to URL",
+        "URLSearchParams must not do newline normalization": "URLSearchParams must not do newline normalization",
+        "Serialize U+0000 to U+00FF": "Serialize U+0000 to U+00FF"
+      }
+    },
+    "url/urlsearchparams-constructor.any.js": {
+      "sha1": "56db3f54dd03345825421945788303da771a8d8a",
+      "forge": "tests/web-url.js",
+      "name_patterns": [
+        "\\}\\s*,\\s*([\\\"'`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1\\s*\\)",
+        "\\}, (\")(Construct with )\" \\+ val\\.name\\)"
+      ],
+      "expand": {
+        "Construct with ": [
+          "Construct with object with +",
+          "Construct with object with two keys",
+          "Construct with array with two keys",
+          "Construct with 2 unpaired surrogates (no trailing)",
+          "Construct with 3 unpaired surrogates (no leading)",
+          "Construct with object with NULL, non-ASCII, and surrogate keys"
+        ]
+      },
+      "subtests": {
+        "Basic URLSearchParams construction": "Basic URLSearchParams construction",
+        "URLSearchParams constructor, no arguments": "URLSearchParams constructor, no arguments",
+        "URLSearchParams constructor, remove leading \"?\"": "URLSearchParams constructor, remove leading \"?\"",
+        "URLSearchParams constructor, remove only one leading \"?\"": "URLSearchParams constructor, remove only one leading \"?\"",
+        "URLSearchParams constructor, DOMException as argument": "URLSearchParams constructor, DOMException as argument",
+        "URLSearchParams constructor, empty string as argument": "URLSearchParams constructor, empty string as argument",
+        "URLSearchParams constructor, {} as argument": "URLSearchParams constructor, {} as argument",
+        "URLSearchParams constructor, string.": "URLSearchParams constructor, string.",
+        "URLSearchParams constructor, object.": "URLSearchParams constructor, object.",
+        "URLSearchParams constructor, FormData.": {
+          "not_applicable": "Needs FormData, which is not in Forge yet."
+        },
+        "Parse +": "Parse +",
+        "Parse encoded +": "Parse encoded +",
+        "Parse %2B": "Parse %2B",
+        "Parse =": "Parse =",
+        "Parse space": "Parse space",
+        "Parse %20": "Parse %20",
+        "Parse \\0": "Parse \\0",
+        "Parse %00": "Parse %00",
+        "Parse u2384": "Parse u2384",
+        "Parse %e2%8e%84": "Parse %e2%8e%84",
+        "Parse uD83DuDCA9": "Parse uD83DuDCA9",
+        "Parse %f0%9f%92%a9": "Parse %f0%9f%92%a9",
+        "Constructor with sequence of sequences of strings": "Constructor with sequence of sequences of strings",
+        "Constructor with sequence of sequences of non-strings": "Constructor with sequence of sequences of non-strings",
+        "Constructor with record of non-strings, in property order": "Constructor with record of non-strings, in property order",
+        "Custom [Symbol.iterator]": "Custom [Symbol.iterator]",
+        "Construct with object with +": "Construct with object with +",
+        "Construct with object with two keys": "Construct with object with two keys",
+        "Construct with array with two keys": "Construct with array with two keys",
+        "Construct with 2 unpaired surrogates (no trailing)": "Construct with 2 unpaired surrogates (no trailing)",
+        "Construct with 3 unpaired surrogates (no leading)": "Construct with 3 unpaired surrogates (no leading)",
+        "Construct with object with NULL, non-ASCII, and surrogate keys": "Construct with object with NULL, non-ASCII, and surrogate keys"
+      }
+    },
+    "url/urlsearchparams-sort.any.js": {
+      "sha1": "be7f85a26e68598bcc30e4f7612149907aad5be4",
+      "forge": "tests/web-url.js",
+      "name_patterns": [
+        "\\}\\s*,\\s*([\\\"'`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1\\s*\\)",
+        "\\}, (\")(Parse and sort: )\" \\+ val\\.input\\)",
+        "\\}, (\")(URL parse and sort: )\" \\+ val\\.input\\)"
+      ],
+      "expand": {
+        "Parse and sort: ": [
+          "Parse and sort: (every case)"
+        ],
+        "URL parse and sort: ": [
+          "URL parse and sort: (every case)"
+        ]
+      },
+      "subtests": {
+        "Sorting non-existent params removes ? from URL": "Sorting non-existent params removes ? from URL",
+        "Parse and sort: (every case)": "Parse and sort (every case)",
+        "URL parse and sort: (every case)": "URL parse and sort (every case)"
       }
     }
   }
