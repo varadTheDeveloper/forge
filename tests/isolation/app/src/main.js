@@ -186,6 +186,13 @@ log("web package URL in the app: " + packageUrl.href + " " + packageUrl.searchPa
 const appUrl = new URL("https://app.example/?q=app");
 log("web app URL in a package: " + webby.readUrl(appUrl) + " " + appUrl.pathname);
 
+// Phase 10.5.2: URLPattern objects across compartments (methods and
+// getters forwarded to the pattern's own compartment).
+const packagePattern = webby.makePattern({ pathname: "/items/:id" });
+log("web package URLPattern in the app: " + packagePattern.test({ pathname: "/items/7" }) + " " +
+  packagePattern.exec({ pathname: "/items/7" }).pathname.groups.id + " " + packagePattern.hasRegExpGroups);
+log("web app URLPattern in a package: " + webby.usePattern(new URLPattern({ pathname: "/items/:id" })));
+
 // Timers and microtasks belong to the realm that made them.
 let appTimerRan = false;
 const appTimer = setTimeout(() => { appTimerRan = true; }, 20);
