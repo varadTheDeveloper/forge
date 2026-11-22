@@ -29,6 +29,8 @@ $uUmlaut = [string][char]0x00FC
 
 # Phase 10.5: the vendored WPT URL data (tests/web-url-data.js reads it).
 $wptUrlData = Join-Path $here "wpt\url\resources"
+# Phase 10.5.2: the vendored WPT URLPattern data.
+$wptUrlPatternData = Join-Path $here "wpt\urlpattern\resources"
 
 # Phase 8.2: a scratch tree for the Kavach tests. "link" is a junction
 # from inside the granted folder to a folder outside it; following it must
@@ -324,6 +326,9 @@ $cases = @(
              "webby url: function function true true example.com 1",
              "web package URL in the app: https://h.example/p?q=1&r=2#h 2 https://h.example/p?q=1&r=2#h",
              "web app URL in a package: https://app.example/from-package?q=app app /from-package",
+             "webby urlpattern: function true true 42",
+             "web package URLPattern in the app: true 7 false",
+             "web app URLPattern in a package: true x",
              "isolation done");
      Not = @("SHOULD NOT", "[Proxy]") },
   @{ Name = "permissions (9.4)"; File = (Join-Path $gApp "src\main.js"); Exit = 0;
@@ -389,6 +394,11 @@ $cases = @(
   @{ Name = "URL data (10.5)"; File = "web-url-data.js"; Exit = 0; MaxSeconds = 60;
      Pre = @("--allow-read=$wptUrlData"); Args = @($wptUrlData);
      Has = @("url data done: 6 checks", " 0 failed"); Not = @("URL DATA FAIL", "Uncaught") },
+  @{ Name = "URLPattern (10.5.2)"; File = "web-urlpattern.js"; Exit = 0;
+     Has = @("urlpattern done:", " 0 failed"); Not = @("URLPATTERN FAIL", "Uncaught") },
+  @{ Name = "URLPattern data (10.5.2)"; File = "web-urlpattern-data.js"; Exit = 0; MaxSeconds = 60;
+     Pre = @("--allow-read=$wptUrlPatternData"); Args = @($wptUrlPatternData);
+     Has = @("urlpattern data done: 369 cases, 0 failed"); Not = @("URLPATTERN DATA FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

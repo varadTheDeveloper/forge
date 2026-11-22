@@ -338,7 +338,9 @@ const WEB = ["atob", "btoa", "TextEncoder.encode", "TextEncoder.encodeInto", "Te
              "new URL", "URL.parse", "URL.canParse", "URL.href=", "URL.host=", "URL.pathname=",
              "URL.search=", "URL.hash=", "URL.toString", "new URLSearchParams", "URLSearchParams.append",
              "URLSearchParams.delete", "URLSearchParams.set", "URLSearchParams.sort",
-             "URLSearchParams.forEach", "URLSearchParams.toString"];
+             "URLSearchParams.forEach", "URLSearchParams.toString",
+             // Phase 10.5.2
+             "new URLPattern", "URLPattern.test", "URLPattern.exec"];
 natives.push({ name: "atob", fn: atob, self: globalThis });
 natives.push({ name: "btoa", fn: btoa, self: globalThis });
 natives.push({ name: "TextEncoder.encode", fn: TextEncoder.prototype.encode, self: webEncoder });
@@ -408,6 +410,14 @@ for (const url of webUrls) {
   natives.push({ name: "URL.toString", fn: URL.prototype.toString, self: url });
 }
 natives.push({ name: "new URLSearchParams", fn(...a) { return new URLSearchParams(...a); }, self: undefined });
+// Phase 10.5.2: URLPattern.
+const webPatterns = [new URLPattern({ pathname: "/a/:id(\\d+)" }), new URLPattern("https://*.example.com/*"),
+                     new URLPattern({ hostname: "{:sub.}?h" }, { ignoreCase: true })];
+natives.push({ name: "new URLPattern", fn(...a) { return new URLPattern(...a); }, self: undefined });
+for (const pattern of webPatterns) {
+  natives.push({ name: "URLPattern.test", fn: URLPattern.prototype.test, self: pattern });
+  natives.push({ name: "URLPattern.exec", fn: URLPattern.prototype.exec, self: pattern });
+}
 for (const params of webParams) {
   for (const method of ["append", "delete", "set", "sort", "forEach", "toString"]) {
     natives.push({ name: `URLSearchParams.${method}`, fn: URLSearchParams.prototype[method], self: params });
@@ -483,6 +493,19 @@ function argumentsFor(native) {
       : pick([[new ArrayBuffer(4)], { transfer: [new ArrayBuffer(2)] }, [pick(webPorts)],
               { transfer: [new MessageChannel().port1] }, [anyValue(true)], anyValue(true)]);
     return transfer === undefined ? [value] : [value, transfer];
+  }
+
+  if (name === "new URLPattern" || name.startsWith("URLPattern.")) {
+    const patternish = () => (chance(0.7)
+      ? pick(["/a/:id", "https://h/*", { pathname: "/x/:y?" }, { hostname: "*.h", baseURL: "https://h" },
+              "(\\d+", ":a/:a", "{", "/(a(?:b))", "https://[\\:\\:1]/", { ignoreCase: true }, "",
+              { pathname: "/a/1" }, "https://h.example.com/a/1", "*", "\\"])
+      : anyValue(true));
+    const args = [patternish()];
+    while (chance(0.4)) {
+      args.push(patternish());
+    }
+    return args;
   }
 
   if (name === "new URL" || name === "URL.parse" || name === "URL.canParse" || name.startsWith("URL.") ||
