@@ -27,6 +27,9 @@ $check = [string][char]0x2713
 $fire = [char]::ConvertFromUtf32(0x1F525)
 $uUmlaut = [string][char]0x00FC
 
+# Phase 10.5: the vendored WPT URL data (tests/web-url-data.js reads it).
+$wptUrlData = Join-Path $here "wpt\url\resources"
+
 # Phase 8.2: a scratch tree for the Kavach tests. "link" is a junction
 # from inside the granted folder to a folder outside it; following it must
 # not escape the grant. Junctions need no administrator rights.
@@ -318,6 +321,9 @@ $cases = @(
              'web app posts to a package listener: {"from":"app"}',
              "web transfer of a package port: DataCloneError",
              'web package clones app data: cloned {"a":[1,{"b":2}]} | DataCloneError',
+             "webby url: function function true true example.com 1",
+             "web package URL in the app: https://h.example/p?q=1&r=2#h 2 https://h.example/p?q=1&r=2#h",
+             "web app URL in a package: https://app.example/from-package?q=app app /from-package",
              "isolation done");
      Not = @("SHOULD NOT", "[Proxy]") },
   @{ Name = "permissions (9.4)"; File = (Join-Path $gApp "src\main.js"); Exit = 0;
@@ -378,6 +384,11 @@ $cases = @(
      Has = @("messaging done:", " 0 failed"); Not = @("MESSAGING FAIL", "Uncaught") },
   @{ Name = "idle ports (10.4)"; File = "web-messaging-idle.js"; Exit = 0; MaxSeconds = 20;
      Has = @("idle start", "delivered: last"); Not = @("SHOULD NOT", "Uncaught") },
+  @{ Name = "URL (10.5)"; File = "web-url.js"; Exit = 0;
+     Has = @("url done:", " 0 failed"); Not = @("URL FAIL", "Uncaught") },
+  @{ Name = "URL data (10.5)"; File = "web-url-data.js"; Exit = 0; MaxSeconds = 60;
+     Pre = @("--allow-read=$wptUrlData"); Args = @($wptUrlData);
+     Has = @("url data done: 6 checks", " 0 failed"); Not = @("URL DATA FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

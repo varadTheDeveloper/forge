@@ -333,7 +333,12 @@ const WEB = ["atob", "btoa", "TextEncoder.encode", "TextEncoder.encodeInto", "Te
              "AbortSignal.throwIfAborted", "AbortController.abort", "new AbortController",
              // Phase 10.4
              "structuredClone", "MessagePort.postMessage", "MessagePort.start", "MessagePort.close",
-             "new MessageChannel", "new MessageEvent"];
+             "new MessageChannel", "new MessageEvent",
+             // Phase 10.5
+             "new URL", "URL.parse", "URL.canParse", "URL.href=", "URL.host=", "URL.pathname=",
+             "URL.search=", "URL.hash=", "URL.toString", "new URLSearchParams", "URLSearchParams.append",
+             "URLSearchParams.delete", "URLSearchParams.set", "URLSearchParams.sort",
+             "URLSearchParams.forEach", "URLSearchParams.toString"];
 natives.push({ name: "atob", fn: atob, self: globalThis });
 natives.push({ name: "btoa", fn: btoa, self: globalThis });
 natives.push({ name: "TextEncoder.encode", fn: TextEncoder.prototype.encode, self: webEncoder });
@@ -388,6 +393,26 @@ for (const port of webPorts) {
 }
 natives.push({ name: "new MessageChannel", fn() { return new MessageChannel(); }, self: undefined });
 natives.push({ name: "new MessageEvent", fn(...a) { return new MessageEvent(...a); }, self: undefined });
+// Phase 10.5: URL and URLSearchParams (setters as functions, so `self` can
+// be another value too).
+const webUrls = [new URL("https://user:pw@example.com:8080/a/b?x=1#f"), new URL("file:///C:/dir/x"),
+                 new URL("data:text/plain,hi"), new URL("sc://h/p?q")];
+const webParams = [new URLSearchParams("a=1&b=2"), webUrls[0].searchParams, webUrls[3].searchParams];
+natives.push({ name: "new URL", fn(...a) { return new URL(...a); }, self: undefined });
+natives.push({ name: "URL.parse", fn: URL.parse, self: URL });
+natives.push({ name: "URL.canParse", fn: URL.canParse, self: URL });
+for (const url of webUrls) {
+  for (const setter of ["href", "host", "pathname", "search", "hash"]) {
+    natives.push({ name: `URL.${setter}=`, fn: Object.getOwnPropertyDescriptor(URL.prototype, setter).set, self: url });
+  }
+  natives.push({ name: "URL.toString", fn: URL.prototype.toString, self: url });
+}
+natives.push({ name: "new URLSearchParams", fn(...a) { return new URLSearchParams(...a); }, self: undefined });
+for (const params of webParams) {
+  for (const method of ["append", "delete", "set", "sort", "forEach", "toString"]) {
+    natives.push({ name: `URLSearchParams.${method}`, fn: URLSearchParams.prototype[method], self: params });
+  }
+}
 
 // These may run script code by design (CallSites.md): print converts with
 // ToString and the timer functions convert the delay or id with ToNumber;
@@ -458,6 +483,19 @@ function argumentsFor(native) {
       : pick([[new ArrayBuffer(4)], { transfer: [new ArrayBuffer(2)] }, [pick(webPorts)],
               { transfer: [new MessageChannel().port1] }, [anyValue(true)], anyValue(true)]);
     return transfer === undefined ? [value] : [value, transfer];
+  }
+
+  if (name === "new URL" || name === "URL.parse" || name === "URL.canParse" || name.startsWith("URL.") ||
+      name.startsWith("URLSearchParams.") || name === "new URLSearchParams") {
+    const urlish = () => (chance(0.7)
+      ? pick(["https://h/", "//x", "?q=1", "#f", "file:///C|/a", "http://[::1]:80/", "a=b&c", "xn--zca",
+              "https://\u00FC.example/", "\uD800", "http://1.2.3.4.5/", "sc:", "", " a b ", "%zz"])
+      : anyValue(true));
+    const args = [urlish()];
+    while (chance(0.4)) {
+      args.push(chance(0.3) ? callbackValue() : urlish());
+    }
+    return args;
   }
 
   if (name === "AbortSignal.any") {
