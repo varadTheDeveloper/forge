@@ -80,6 +80,14 @@ const first: string | null = sp.get("a");
 void maybe; void ok; void first; void fromPairs.size; void u.origin;
 // @ts-expect-error  origin is read-only
 u.origin = "x";
+// Phase 10.5.2: URLPattern.
+const pat = new URLPattern("/books/:id", "https://example.com", { ignoreCase: true });
+const hit: URLPatternResult | null = pat.exec("https://example.com/books/1");
+const bookId: string | undefined = hit?.pathname.groups.id;
+const matches: boolean = new URLPattern({ pathname: "/x/*" }).test({ pathname: "/x/y" });
+void bookId; void matches; void pat.hasRegExpGroups;
+// @ts-expect-error  the components are read-only
+pat.pathname = "/";
 
 // @ts-expect-error  the signal option takes an AbortSignal
 target.addEventListener("x", () => {}, { signal: controller });
