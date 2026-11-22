@@ -13,6 +13,8 @@
 //   4. Punycode: decoding what encoding produced gives the input back.
 //   5. Forms: parsing never crashes; encoding the parsed names and values
 //      and parsing again gives the same names and values.
+//   6. URLPattern canonicalization (Phase 10.5.2) never crashes and gives
+//      ASCII, for every kind of component.
 //
 // Build and run (clang, from the repository root):
 //   clang++ -std=c++17 -g -O1 -fno-exceptions -fsanitize=fuzzer,address,undefined -iquote .
@@ -243,6 +245,20 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     Require(lengths2.Size() == lengths.Size());
     Require(strings2.Size() == strings.Size()
             && (strings.Size() == 0 || memcmp(strings.Data(), strings2.Data(), strings.Size() * sizeof(char16_t)) == 0));
+
+    // 6.
+    for (int kind = 0; kind <= static_cast<int>(url::Canonical::Hash); ++kind)
+    {
+        url::Text canonical;
+        const url::Status status = url::Canonicalize(static_cast<url::Canonical>(kind), parts[0].Data(),
+                                                     parts[0].Size(), parts[1].Data(), parts[1].Size(), canonical);
+        Require(status != url::Status::OutOfMemory);
+
+        for (Size i = 0; i < canonical.Size(); ++i)
+        {
+            Require(static_cast<unsigned char>(canonical[i]) < 0x80);
+        }
+    }
 
     return 0;
 }
