@@ -4341,3 +4341,34 @@ in `tests/fuzz-natives.js`, and types. Two new `kavach/Ops.h` rows, both
 build warnings; all 64 self-tests and all 49 runtime tests (including
 "URL (10.5)", "URL data (10.5)", the extended "isolation (9.3)" and
 "fuzz-natives.js") passed.
+
+## Phase 10.5.2: URLPattern (2026-11-22)
+
+`URLPattern`, by the URL Pattern Standard. PHASE10_DESIGN.md section 9 has
+the details.
+
+**The compiler** (tokenizer, pattern parser, regular expression and
+pattern string generation, constructor string parser, `URLPatternInit`
+processing, matching) is in `runtime/WebApis.js`, beside the engine
+`RegExp` objects it creates, because the standard runs the compiled
+protocol pattern while it is still compiling. Component text is
+canonicalized by the 10.5 C++ URL parser through the new
+`url::Canonicalize` (native `urlCanonicalize`).
+
+**Not implemented:** the tentative `compareComponent()` and `generate()`
+(not in the standard).
+
+**Tests.** `tests/web-urlpattern-data.js` (all 369 cases of WPT's
+`urlpatterntestdata.json`, vendored unchanged), `tests/web-urlpattern.js`
+(the other `urlpattern/` subtests transcribed, and Forge's checks),
+canonicalization cases in `runtime/UrlTest.cpp` and in the URL fuzzer, new
+`webby` checks (patterns across compartments), the new APIs in
+`tests/fuzz-natives.js`, and types. `tests/wpt/coverage.json` now tracks
+`urlpattern/`: 337 subtests covered in all (7 new), 40 files not applicable
+(7 new: the tentative files and a detached-frame test), 7 data files
+vendored. One new `kavach/Ops.h` row, `Permission::None`.
+
+**Verified** on Varad's machine (2026-11-22), on the first build: no
+build warnings; all 64 self-tests and all 51 runtime tests (including
+"URLPattern (10.5.2)", "URLPattern data (10.5.2)", the extended
+"isolation (9.3)" and "fuzz-natives.js") passed.

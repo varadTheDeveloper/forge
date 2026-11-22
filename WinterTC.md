@@ -18,8 +18,8 @@ order of the rest of Phase 10: [PHASE10_DESIGN.md](PHASE10_DESIGN.md).
 | ❌ No | Not implemented yet; the phase that adds it is given |
 
 **Summary (2026-11-19):** of the 25 global functions and properties, 14
-are ✅, 2 are 🟡, 4 are ⚙️ and 5 are ❌. Of the 53 interfaces, 13 are ✅, 2
-are 🟡, 10 are ⚙️ (all WebAssembly) and 28 are ❌. (The Phase 10.1 summary
+are ✅, 2 are 🟡, 4 are ⚙️ and 5 are ❌. Of the 53 interfaces, 14 are ✅, 2
+are 🟡, 10 are ⚙️ (all WebAssembly) and 27 are ❌. (The Phase 10.1 summary
 counted `atob()` and `btoa()` as one entry; they are two.)
 
 ## Global functions and properties (§5.2)
@@ -68,7 +68,7 @@ count 25 entries.
 | Encoding | `TextDecoderStream`, `TextEncoderStream` | ❌ No (Phase 10.8, with Streams) |
 | URL | `URLSearchParams` | ✅ Yes (Phase 10.5) |
 | URL | `URL` | 🟡 Partial (Phase 10.5): the whole URL Standard parser (IDNA with UTS #46, IPv4, IPv6, opaque hosts, every setter), `URL.parse`, `URL.canParse`, `searchParams`. Gap: `URL.createObjectURL()` and `revokeObjectURL()` need `Blob` (Phase 10.7). WPT: every case of `urltestdata.json`, `setters_tests.json`, `toascii.json` and the IDNA data, and every `url/*.any.js` subtest that needs no document, fetch or FormData ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
-| URL | `URLPattern` | ❌ No (Phase 10.5.2) |
+| URL | `URLPattern` | ✅ Yes (Phase 10.5.2): constructor strings and `URLPatternInit`, base URLs, `test`, `exec`, `hasRegExpGroups`, `ignoreCase`. WPT: every case of `urlpatterntestdata.json` and every non-tentative `urlpattern/` subtest that needs no frame ([tests/wpt/coverage.json](tests/wpt/coverage.json)); the tentative `compareComponent` and `generate` are not implemented |
 | File API | `Blob`, `File` | ❌ No (Phase 10) |
 | XHR | `FormData` | ❌ No (Phase 10) |
 | Streams | `ReadableStream` and its readers, controllers and BYOB request, `WritableStream` and its writer and controller, `TransformStream` and its controller, `ByteLengthQueuingStrategy`, `CountQueuingStrategy` (13 in all) | ❌ No (Phase 10) |

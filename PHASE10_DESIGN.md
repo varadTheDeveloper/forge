@@ -17,7 +17,7 @@ an entry is ✅ only when tests cover it).
 | 10.3 | `AbortController`, `AbortSignal` (`abort`, `timeout`, `any`), the `signal` option of `addEventListener`; WPT coverage (section 4) | Section 6. WPT cases are transcribed and recorded, not run (D29, section 4). |
 | 10.4 | `structuredClone`, `MessageChannel`, `MessagePort`, `MessageEvent` | Section 7. Clone through the engine's structured clone with Forge's callbacks; transfer of `ArrayBuffer` and `MessagePort`. |
 | 10.5 | `URL`, `URLSearchParams` | Section 8. A WHATWG URL parser in portable C++ with IDNA from Forge's own Unicode tables, unit-tested and fuzzed like `runtime/Encoding`, and checked against WPT's URL data. |
-| 10.5.2 | `URLPattern` | On the 10.5 parser. |
+| 10.5.2 | `URLPattern` | Section 9. The pattern compiler in `WebApis.js`, canonicalization through the 10.5 parser. |
 | 10.6 | `performance` (`now`, `timeOrigin`, marks and measures), `crypto` (`getRandomValues`, `randomUUID`, `subtle`) | `performance.now()` is coarsened (Spectre). Randomness and `SubtleCrypto` on Windows CNG (BCrypt), never a JS implementation. |
 | 10.7 | `Blob`, `File`, `FormData` | |
 | 10.8 | Streams (13 interfaces), `TextEncoderStream`, `TextDecoderStream`, `CompressionStream`, `DecompressionStream` | Compression on a vendored zlib-compatible library or Windows' own; chosen when 10.8 starts. |
@@ -463,3 +463,44 @@ subtests and adds Forge's checks (interface shape, brand checks,
 subclasses, iterators, patched built-ins, large inputs), and the `webby`
 package uses URL objects across compartments both ways.
 `tests/wpt/coverage.json` now tracks all of `url/`.
+
+## 9. Phase 10.5.2
+
+**URLPattern** follows the URL Pattern Standard: the tokenizer, the
+pattern parser, the generation of a regular expression and of a
+normalized pattern string, the constructor string parser, the processing
+of a `URLPatternInit`, and matching (`test`, `exec`, the component getters,
+`hasRegExpGroups`, the `ignoreCase` option).
+
+**Where it runs.** The compiler is JavaScript in `WebApis.js`, next to the
+`RegExp` objects it produces (flags `v`, or `vi` with `ignoreCase`). The
+standard interleaves compiling with running regular expressions: whether a
+pathname compiles as a hierarchical or an opaque path depends on matching
+the compiled protocol pattern against the special schemes, also while a
+constructor string is still being split. Keeping the compiler beside the
+engine's `RegExp` avoids a C++-to-script round trip in the middle of
+parsing; JavaScript is memory-safe, the code follows D27's rules (built-ins
+captured at set-up, null-prototype records, no array iterator), and the
+JS-reachable surface is fuzzed by `tests/fuzz-natives.js`. Component text
+is canonicalized by the 10.5 C++ parser (`url::Canonicalize`, native
+`urlCanonicalize`): each canonicalization step runs the URL parser with a
+state override on a dummy URL, as the standard says; it is unit-tested in
+`runtime/UrlTest.cpp` and fuzzed in `runtime/fuzz/UrlFuzz.cpp`.
+
+**Regular expression groups** in a pattern are the caller's own regular
+expressions and run in the engine like any `RegExp` the caller writes
+(including their cost); Forge adds no limit, as browsers add none.
+
+**Not implemented:** `URLPattern.compareComponent()` and `generate()`.
+Both are tentative in WPT and not in the standard; WPT's tentative files
+are recorded as not applicable.
+
+**Proof.** `tests/web-urlpattern-data.js` runs every case of WPT's
+`urlpatterntestdata.json` (369, vendored unchanged like the URL data)
+through the API, with the checks of WPT's `urlpatterntests.js`;
+`tests/web-urlpattern.js` transcribes the other `urlpattern/` subtests and
+adds Forge's checks (interface shape, brand checks and argument errors,
+groups and inputs, `ignoreCase`, canonicalization, patched built-ins,
+structured clone); `runtime/UrlTest.cpp` checks each canonicalization; the
+`webby` package uses patterns across compartments both ways.
+`tests/wpt/coverage.json` now tracks all of `urlpattern/`.
