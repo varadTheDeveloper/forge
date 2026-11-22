@@ -175,6 +175,17 @@ try {
 log("web package clones app data: " + webby.cloneHere({ a: [1, { b: 2 }] }) + " | " +
   webby.cloneHere({ f() {} }));
 
+// Phase 10.5: URL objects across compartments. Getters, setters and
+// methods called on another compartment's URL or URLSearchParams are
+// forwarded to that compartment.
+const packageUrl = webby.makeUrl("https://h.example/p?q=1");
+packageUrl.searchParams.append("r", "2");
+packageUrl.hash = "h";
+log("web package URL in the app: " + packageUrl.href + " " + packageUrl.searchParams.get("r") + " " +
+  String(packageUrl));
+const appUrl = new URL("https://app.example/?q=app");
+log("web app URL in a package: " + webby.readUrl(appUrl) + " " + appUrl.pathname);
+
 // Timers and microtasks belong to the realm that made them.
 let appTimerRan = false;
 const appTimer = setTimeout(() => { appTimerRan = true; }, 20);
