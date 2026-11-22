@@ -136,7 +136,8 @@ bool OpAllows(
     X(MessagePort, "MessagePort", None)                          \
     X(StructuredClone, "structuredClone", None)                  \
     X(Url, "URL", None)                                          \
-    X(UrlSearchParams, "URLSearchParams", None)
+    X(UrlSearchParams, "URLSearchParams", None)                  \
+    X(UrlPattern, "URLPattern", None)
 
 enum class Op : uint16_t
 {
