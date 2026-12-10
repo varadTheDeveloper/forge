@@ -32,21 +32,21 @@ bool NtSuccess(NTSTATUS status) noexcept
     return status >= 0;
 }
 
-const wchar_t* AlgorithmId(Hash hash) noexcept
+BCRYPT_ALG_HANDLE AlgorithmHandle(Hash hash) noexcept
 {
     switch (hash)
     {
     case Hash::Sha1:
-        return BCRYPT_SHA1_ALGORITHM;
+        return BCRYPT_SHA1_ALG_HANDLE;
     case Hash::Sha256:
-        return BCRYPT_SHA256_ALGORITHM;
+        return BCRYPT_SHA256_ALG_HANDLE;
     case Hash::Sha384:
-        return BCRYPT_SHA384_ALGORITHM;
+        return BCRYPT_SHA384_ALG_HANDLE;
     case Hash::Sha512:
-        return BCRYPT_SHA512_ALGORITHM;
+        return BCRYPT_SHA512_ALG_HANDLE;
     }
 
-    return BCRYPT_SHA256_ALGORITHM;
+    return nullptr;
 }
 
 } // namespace
@@ -71,9 +71,10 @@ bool RandomBytes(u8* out, Size count) noexcept
 
 bool Digest(Hash hash, const u8* data, Size count, u8* out) noexcept
 {
-    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    // Windows 10 and later provide predefined handles for the SHA algorithms.
+    BCRYPT_ALG_HANDLE algorithm = AlgorithmHandle(hash);
 
-    if (!NtSuccess(BCryptOpenAlgorithmProvider(&algorithm, AlgorithmId(hash), nullptr, 0)))
+    if (algorithm == nullptr)
     {
         return false;
     }
@@ -100,7 +101,6 @@ bool Digest(Hash hash, const u8* data, Size count, u8* out) noexcept
         BCryptDestroyHash(handle);
     }
 
-    BCryptCloseAlgorithmProvider(algorithm, 0);
     return ok;
 }
 

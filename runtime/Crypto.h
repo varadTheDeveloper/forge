@@ -3,10 +3,9 @@
 // Cryptographic primitives for the web APIs (Phase 10.6, PHASE10_DESIGN.md
 // section 10): random bytes and message digests.
 //
-// Forge does not implement cryptography itself. On Windows every primitive
-// is the operating system's CNG (bcrypt.dll), the FIPS-validated provider
-// (decision D7). On other systems (Linux arrives for 1.0, D3) random bytes
-// come from getrandom() and the digests are not available yet.
+// Forge delegates randomness and digests on Windows to the operating
+// system's CNG (bcrypt.dll). On Linux, random bytes come from getrandom().
+// Digests are currently available on Windows.
 // Tested in runtime/CryptoTest.cpp (the digest vectors on Windows only).
 
 #include "forge-core/Types.h"

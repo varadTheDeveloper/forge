@@ -1882,16 +1882,19 @@ bool NativeGetRandomValues(JSContext* cx, unsigned argc, JS::Value* vp)
         return true;
     }
 
-    bool filled = true;
+    if (length == 0)
+    {
+        args.rval().setInt32(0);
+        return true;
+    }
+
+    bool filled = false;
     {
         JS::AutoCheckCannotGC nogc;
         bool isSharedMemory = false;
         void* data = JS_GetArrayBufferViewData(view, &isSharedMemory, nogc);
-
-        if (data != nullptr && length > 0)
-        {
-            filled = crypto::RandomBytes(static_cast<u8*>(data), static_cast<Size>(length));
-        }
+        filled = data != nullptr && !isSharedMemory &&
+                 crypto::RandomBytes(static_cast<u8*>(data), static_cast<Size>(length));
     }
 
     if (!filled)

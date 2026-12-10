@@ -4414,4 +4414,24 @@ in all (121 new), 53 subtests and 81 files not applicable (4 and 41 new:
 documents, workers, Navigation Timing, idlharness). Twelve new
 `kavach/Ops.h` rows, all `Permission::None`.
 
-**Not yet built** on Varad's machine.
+**Local Windows verification (2026-12-10).** The Phase 10.6 baseline and
+the updated code built against the pinned SpiderMonkey ESR 153 with zero
+compiler warnings. The updated binary passed Forge's self-test and six
+web API suites (443 checks), including performance and Web Crypto. The
+standalone MSVC crypto test passed all ten checks. TypeScript and the WPT
+coverage record also passed their checks.
+
+Windows digests now use CNG's predefined SHA algorithm handles, which
+avoid opening and closing an algorithm provider for every call. Unknown
+native hash selectors fail, and the random-bytes binding reports failure
+if it cannot fill a nonempty view.
+
+Measured SHA-256 through `crypto.subtle.digest` in batches of 64 after
+warm-up, using `performance.now()` inside each process. Both builds ran
+on the same Windows machine. The table gives the median of seven runs
+per build, with run order alternating and matching digest checksums.
+
+| Input and calls | Before | After |
+|---|---:|---:|
+| 64 bytes, 50,000 calls | 122.6 ms | 87.2 ms |
+| 4 KiB, 20,000 calls | 86.6 ms | 72.4 ms |
