@@ -1,0 +1,131 @@
+// Standalone test for runtime/Crypto (Phase 10.6): random bytes everywhere,
+// and the SHA digests against FIPS 180-4 example vectors on Windows (CNG;
+// elsewhere the digests are not available yet and the test says so).
+//
+// Build (g++/clang, from the repository root):
+//   g++ -std=c++17 -fno-exceptions -fsanitize=address,undefined -iquote .
+//       runtime/CryptoTest.cpp runtime/Crypto.cpp
+// Build (MSVC): cl /std:c++17 /EHs- /I.. ..\runtime\CryptoTest.cpp ..\runtime\Crypto.cpp /link bcrypt.lib
+
+#include "runtime/Crypto.h"
+
+#include <cstdio>
+#include <cstring>
+
+using namespace forge::core;
+using namespace forge::runtime::crypto;
+
+namespace
+{
+
+int g_failures = 0;
+int g_checks = 0;
+
+void Check(bool condition, const char* what)
+{
+    ++g_checks;
+
+    if (!condition)
+    {
+        std::fprintf(stderr, "  check failed: %s\n", what);
+        ++g_failures;
+    }
+}
+
+[[maybe_unused]] bool Hex(const u8* bytes, Size count, const char* expected)
+{
+    static const char kHex[] = "0123456789abcdef";
+
+    if (std::strlen(expected) != count * 2)
+    {
+        return false;
+    }
+
+    for (Size i = 0; i < count; ++i)
+    {
+        if (expected[2 * i] != kHex[bytes[i] >> 4] || expected[2 * i + 1] != kHex[bytes[i] & 0xF])
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void TestRandom()
+{
+    u8 a[64] = {};
+    u8 b[64] = {};
+    Check(RandomBytes(a, sizeof a) && RandomBytes(b, sizeof b), "RandomBytes succeeds");
+    Check(std::memcmp(a, b, sizeof a) != 0, "two random blocks differ");
+    Check(RandomBytes(a, 0), "zero bytes is fine");
+
+    // Every byte value appears in 64 KiB of output (a smoke test, not a
+    // statistical one: the chance of a miss is about 256 * e^-256).
+    static u8 big[65536];
+    Check(RandomBytes(big, sizeof big), "64 KiB");
+    bool seen[256] = {};
+
+    for (u8 v : big)
+    {
+        seen[v] = true;
+    }
+
+    bool all = true;
+
+    for (bool s : seen)
+    {
+        all = all && s;
+    }
+
+    Check(all, "every byte value appears");
+}
+
+#if defined(_WIN32)
+void TestDigests()
+{
+    struct Case
+    {
+        Hash hash;
+        const char* input;
+        const char* expected;
+    };
+
+    const Case cases[] = {
+        { Hash::Sha1, "abc", "a9993e364706816aba3e25717850c26c9cd0d89d" },
+        { Hash::Sha256, "abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+        { Hash::Sha384, "abc",
+          "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7" },
+        { Hash::Sha512, "abc",
+          "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd"
+          "454d4423643ce80e2a9ac94fa54ca49f" },
+        { Hash::Sha256, "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+    };
+
+    for (const Case& c : cases)
+    {
+        u8 out[kMaxDigestLength];
+        const bool ok = Digest(c.hash, reinterpret_cast<const u8*>(c.input), std::strlen(c.input), out);
+        Check(ok && Hex(out, DigestLength(c.hash), c.expected), c.expected);
+    }
+}
+
+#endif
+
+} // namespace
+
+int main()
+{
+    TestRandom();
+
+#if defined(_WIN32)
+    TestDigests();
+#else
+    u8 out[kMaxDigestLength];
+    Check(!Digest(Hash::Sha256, nullptr, 0, out), "digests are not available outside Windows yet");
+    std::printf("CryptoTest: digests not checked (they use Windows CNG)\n");
+#endif
+
+    std::printf("CryptoTest: %d checks, %d failed\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

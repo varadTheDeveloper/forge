@@ -18,7 +18,9 @@ an entry is ✅ only when tests cover it).
 | 10.4 | `structuredClone`, `MessageChannel`, `MessagePort`, `MessageEvent` | Section 7. Clone through the engine's structured clone with Forge's callbacks; transfer of `ArrayBuffer` and `MessagePort`. |
 | 10.5 | `URL`, `URLSearchParams` | Section 8. A WHATWG URL parser in portable C++ with IDNA from Forge's own Unicode tables, unit-tested and fuzzed like `runtime/Encoding`, and checked against WPT's URL data. |
 | 10.5.2 | `URLPattern` | Section 9. The pattern compiler in `WebApis.js`, canonicalization through the 10.5 parser. |
-| 10.6 | `performance` (`now`, `timeOrigin`, marks and measures), `crypto` (`getRandomValues`, `randomUUID`, `subtle`) | `performance.now()` is coarsened (Spectre). Randomness and `SubtleCrypto` on Windows CNG (BCrypt), never a JS implementation. |
+| 10.6 | `performance` (`now`, `timeOrigin`, marks, measures, `PerformanceObserver`), `crypto` (`getRandomValues`, `randomUUID`, `subtle.digest`), `QuotaExceededError` | Section 10. `performance.now()` is coarsened to 0.1 ms (Spectre). Randomness and digests on Windows CNG (BCrypt), never a JS implementation. |
+| 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | On CNG, like 10.6. Until then these operations reject with `NotSupportedError`. |
+| 10.6.2 | `SubtleCrypto`: ECDSA, ECDH, RSA (OAEP, PSS, PKCS1 v1.5), Ed25519, X25519; SPKI and PKCS8 keys | On CNG. |
 | 10.7 | `Blob`, `File`, `FormData` | |
 | 10.8 | Streams (13 interfaces), `TextEncoderStream`, `TextDecoderStream`, `CompressionStream`, `DecompressionStream` | Compression on a vendored zlib-compatible library or Windows' own; chosen when 10.8 starts. |
 
@@ -504,3 +506,71 @@ groups and inputs, `ignoreCase`, canonicalization, patched built-ins,
 structured clone); `runtime/UrlTest.cpp` checks each canonicalization; the
 `webby` package uses patterns across compartments both ways.
 `tests/wpt/coverage.json` now tracks all of `urlpattern/`.
+
+## 10. Phase 10.6
+
+**High Resolution Time.** `performance.now()` is the 0.1 ms monotonic
+clock that `Event.timeStamp` already used (10.2), counted from the
+program's start; `performance.timeOrigin` is the wall-clock time of that
+start (milliseconds since the Unix epoch, also in 0.1 ms steps, read once
+at start-up). 0.1 ms is the resolution browsers give to pages that are not
+cross-origin isolated; Forge has no shared memory (study 15), so there is
+no finer timer to build. `Performance` is an `EventTarget`, as the
+standard says. The `performance` global is `[Replaceable]`; the object is
+frozen in every realm, like `navigator` (its state is not on it).
+
+**Performance Timeline and User Timing.** `mark`, `measure` (Level 3: the
+options dictionary, `detail`, `duration`), `clearMarks`, `clearMeasures`,
+`getEntries*`, `PerformanceMark` (constructible), `PerformanceMeasure`,
+`PerformanceObserver` (with `type`, `entryTypes`, `buffered`,
+`takeRecords`, `droppedEntriesCount`) and `PerformanceObserverEntryList`.
+The supported entry types are `mark` and `measure`: Forge has no resource,
+navigation, paint or event timing. The timeline is per realm (the program,
+and each package compartment, has its own) and unbounded, as user timing
+is in browsers; `clearMarks` and `clearMeasures` free it. `detail` is a
+structured clone. A mark name that is a Navigation Timing attribute
+(`navigationStart` and the others) throws a `TypeError` in `measure`,
+because Forge's global is not a window: this is what the standard says for
+workers, and WPT's worker tests check it.
+
+**Randomness.** `crypto.getRandomValues()` and `randomUUID()` read the
+operating system's generator: `BCryptGenRandom` with the system-preferred
+RNG on Windows (`runtime/Crypto.cpp`), `getrandom()` elsewhere. There is no
+user-space generator to seed or to fork. The checks follow the standard:
+an integer typed array (else `TypeMismatchError`), at most 65536 bytes
+(else `QuotaExceededError`, the new WebIDL `DOMException` subclass with
+`quota` and `requested`).
+
+**SubtleCrypto.digest** computes SHA-1, SHA-256, SHA-384 and SHA-512 with
+CNG (`BCryptHashData`), never in JavaScript. The algorithm is normalized
+first (names match ASCII case-insensitively; a non-ASCII letter never
+matches), then the bytes are copied and hashed in one native call with no
+script in between (WPT checks that a change to the buffer made by the
+algorithm's `name` getter is seen, and one made after the call is not).
+The promise settles in a task of its own, as the standard says. Elsewhere
+than Windows, digests are not available yet (Forge builds on Windows only;
+`runtime/CryptoTest.cpp` checks that it says so).
+
+**The other SubtleCrypto operations** (`encrypt`, `sign`, `generateKey`,
+`importKey`, `deriveBits` and the rest) exist with their WebIDL argument
+counts and reject with a `NotSupportedError`, the error the standard gives
+for an algorithm that does not support an operation, until 10.6.1 and
+10.6.2 implement their algorithms on CNG. `CryptoKey` exists (no key can be
+made yet). Forge is always a secure context, like other server runtimes,
+so `crypto.subtle` and `randomUUID` are always present.
+
+**Proof.** `tests/web-performance.js` transcribes `hr-time/` and
+`user-timing/` (every file that needs no document or worker) and adds
+Forge's checks (interface shapes, `[Replaceable]`, brand checks, 0.1 ms
+steps, measures, observer details, an exception in an observer callback,
+structured clone, patched built-ins); `tests/web-crypto.js` transcribes
+`getRandomValues.any.js`, `randomUUID.https.any.js` and `digest/` (every
+WPT digest vector, with the mutation and transfer variants) and adds
+Forge's checks (`QuotaExceededError`, digest argument order and task
+timing, the operations not supported yet, patched built-ins).
+`runtime/CryptoTest.cpp` checks `runtime/Crypto` (FIPS 180-4 vectors on
+Windows) in both CI test jobs; the fuzzer covers the new methods (the
+`SubtleCrypto` ones must never throw synchronously); the `webby` package
+uses marks, `getRandomValues` and `digest` across compartments.
+`tests/wpt/coverage.json` now tracks `hr-time/`, `user-timing/` and
+`WebCryptoAPI/digest/`.

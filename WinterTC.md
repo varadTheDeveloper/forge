@@ -45,8 +45,8 @@ counted `atob()` and `btoa()` as one entry; they are two.)
 | `self` | ✅ Yes | Phase 10.2 |
 | `navigator.userAgent` | ✅ Yes | Phase 10.2: `"Forge"` |
 | `onerror`, `onunhandledrejection`, `onrejectionhandled` | ✅ Yes | Phase 10.2, with the `error`, `unhandledrejection` and `rejectionhandled` events on the global object (an `EventTarget`). An uncaught error or unhandled rejection ends the program with exit code 1 only if no listener cancels its event. |
-| `performance` | ❌ No | Phase 10; the timer will be coarsened (Spectre) |
-| `crypto` | ❌ No | Phase 10, on Windows CNG |
+| `performance` | ✅ Yes | Phase 10.6: High Resolution Time (`now()` in 0.1 ms steps, `timeOrigin`), User Timing Level 3 (marks, measures, `detail`), `PerformanceObserver`. WPT: every `hr-time/` and `user-timing/` subtest that needs no document or worker ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
+| `crypto` | 🟡 Partial | Phase 10.6, on Windows CNG: `getRandomValues`, `randomUUID`, `subtle.digest` (SHA-1, SHA-256, SHA-384, SHA-512). The key operations of `subtle` reject with `NotSupportedError` until Phases 10.6.1 and 10.6.2 |
 | `fetch()` | ❌ No | Phase 11 |
 
 The three `on…` properties, and `atob()` and `btoa()`, are listed
@@ -73,8 +73,9 @@ count 25 entries.
 | XHR | `FormData` | ❌ No (Phase 10) |
 | Streams | `ReadableStream` and its readers, controllers and BYOB request, `WritableStream` and its writer and controller, `TransformStream` and its controller, `ByteLengthQueuingStrategy`, `CountQueuingStrategy` (13 in all) | ❌ No (Phase 10) |
 | Compression | `CompressionStream`, `DecompressionStream` | ❌ No (Phase 10) |
-| Web Crypto | `Crypto`, `CryptoKey`, `SubtleCrypto` | ❌ No (Phase 10) |
-| High Resolution Time | `Performance` | ❌ No (Phase 10) |
+| Web Crypto | `Crypto`, `CryptoKey`, `SubtleCrypto` | 🟡 Partial (Phase 10.6): `Crypto` in full; `SubtleCrypto.digest`; the other `SubtleCrypto` operations reject with `NotSupportedError`, and no `CryptoKey` can be made yet (Phases 10.6.1 and 10.6.2). WPT: `getRandomValues.any.js`, `randomUUID.https.any.js` and every digest vector of `digest/` ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
+| High Resolution Time | `Performance` | ✅ Yes (Phase 10.6), with `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver` and `PerformanceObserverEntryList` (Performance Timeline, User Timing) |
+| WebIDL | `QuotaExceededError` | ✅ Yes (Phase 10.6) |
 | Fetch | `Headers`, `Request`, `Response` | ❌ No (Phase 11) |
 
 ## Planned documented deviations
@@ -88,8 +89,9 @@ technical or structural reasons, if the deviation is documented. Forge's:
 - **No origin.** Like every server runtime, Forge has no web origin, so
   `fetch` cannot send an `Origin` header the way a browser does. The
   specification gives this as its own example.
-- **Coarse timers.** `performance.now()` will be coarsened by default, as
-  browsers do, to make timing attacks harder.
+- **Coarse timers.** `performance.now()` is coarsened to 0.1 ms, as
+  browsers do for pages that are not cross-origin isolated, to make timing
+  attacks harder (Phase 10.6).
 
 ## Documented deviations in what is implemented
 
@@ -141,6 +143,19 @@ technical or structural reasons, if the deviation is documented. Forge's:
 - **`blob:` URLs (Phase 10.5).** Until `Blob` and the blob URL store
   arrive (Phase 10.7), the origin of a `blob:` URL always comes from the
   URL in its path (an `http:` or `https:` one; otherwise `"null"`).
+- **Navigation Timing names (Phase 10.6).** Forge's global is not a
+  window, so `performance.measure()` with a Navigation Timing attribute
+  (`navigationStart` and the others) as a mark throws a `TypeError`, as in
+  a worker; `performance.timing` and `performance.navigation` do not exist.
+- **Entry types (Phase 10.6).** `PerformanceObserver.supportedEntryTypes`
+  is `["mark", "measure"]`: there is no resource, navigation, paint or
+  event timing in a runtime with no document.
+- **One timeline per realm (Phase 10.6).** The program and each package
+  compartment have their own `performance` timeline; the `performance`
+  and `crypto` objects are frozen.
+- **Digests outside Windows (Phase 10.6).** `crypto.subtle.digest()` uses
+  Windows CNG; Forge builds only on Windows, and elsewhere the digest
+  rejects (the C++ test checks that it says so).
 
 ## Forge's own APIs
 

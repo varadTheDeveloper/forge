@@ -193,6 +193,15 @@ log("web package URLPattern in the app: " + packagePattern.test({ pathname: "/it
   packagePattern.exec({ pathname: "/items/7" }).pathname.groups.id + " " + packagePattern.hasRegExpGroups);
 log("web app URLPattern in a package: " + webby.usePattern(new URLPattern({ pathname: "/items/:id" })));
 
+// Phase 10.6: performance entries and crypto across compartments. Each
+// realm has its own timeline; getters run in the entry's own compartment.
+const packageMark = webby.makeMark("from-webby");
+log("web package mark in the app: " + packageMark.name + " " + packageMark.entryType + " " +
+  performance.getEntriesByName("from-webby").length);
+log("web app mark in a package: " + webby.readMark(performance.mark("from-app")));
+log("web package fills an app array: " + webby.fillHere(new Uint32Array(4)));
+log("web package digests app bytes: " + await webby.digestHere(new Uint8Array([1, 2, 3])));
+
 // Timers and microtasks belong to the realm that made them.
 let appTimerRan = false;
 const appTimer = setTimeout(() => { appTimerRan = true; }, 20);

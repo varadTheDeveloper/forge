@@ -4372,3 +4372,46 @@ vendored. One new `kavach/Ops.h` row, `Permission::None`.
 build warnings; all 64 self-tests and all 51 runtime tests (including
 "URLPattern (10.5.2)", "URLPattern data (10.5.2)", the extended
 "isolation (9.3)" and "fuzz-natives.js") passed.
+
+## Phase 10.6: performance and crypto (2026-11-22)
+
+`performance` (High Resolution Time, Performance Timeline, User Timing
+Level 3), `crypto` (`getRandomValues`, `randomUUID`, `subtle.digest`) and
+WebIDL's `QuotaExceededError`. PHASE10_DESIGN.md section 10 has the
+details.
+
+**performance.** `now()` is the 0.1 ms monotonic clock of `Event.timeStamp`
+(10.2); `timeOrigin` is the start time, read once. Marks, measures (the
+options dictionary, `detail` as a structured clone, `duration`),
+`PerformanceMark` (constructible), `PerformanceMeasure`,
+`PerformanceObserver` (`type`, `entryTypes`, `buffered`, `takeRecords`,
+`droppedEntriesCount`; callbacks in a task) and
+`PerformanceObserverEntryList`, all in `runtime/WebApis.js`. Each realm has
+its own timeline; the `performance` object is frozen and the global
+property `[Replaceable]`. Navigation Timing names throw in `measure()`, as
+in a worker.
+
+**crypto.** The new `runtime/Crypto.{h,cpp}`: random bytes from
+`BCryptGenRandom` (system-preferred RNG; `getrandom()` elsewhere) and
+SHA-1/256/384/512 digests through CNG (`BCryptHashData`; Windows only for
+now). New natives `timeOrigin`, `getRandomValues`, `digest`; `moz.build`
+links `bcrypt`. `digest()` normalizes the algorithm first, then copies and
+hashes the bytes in one native call, and settles its promise in a task.
+The other `SubtleCrypto` operations reject with `NotSupportedError` until
+Phases 10.6.1 and 10.6.2 (key algorithms on CNG); `CryptoKey` exists.
+
+**Tests.** `tests/web-performance.js` (the `hr-time/` and `user-timing/`
+subtests that need no document or worker, transcribed, and Forge's
+checks), `tests/web-crypto.js` (`getRandomValues.any.js`,
+`randomUUID.https.any.js`, every WPT digest vector with its mutation and
+transfer variants, and Forge's checks), `runtime/CryptoTest.cpp` in both CI
+test jobs (FIPS 180-4 vectors on Windows), new `webby` checks (marks,
+random values and digests across compartments), the new methods in
+`tests/fuzz-natives.js` (a `SubtleCrypto` method must never throw
+synchronously), and types. `tests/wpt/coverage.json` now tracks
+`hr-time/`, `user-timing/` and `WebCryptoAPI/digest/`: 458 subtests covered
+in all (121 new), 53 subtests and 81 files not applicable (4 and 41 new:
+documents, workers, Navigation Timing, idlharness). Twelve new
+`kavach/Ops.h` rows, all `Permission::None`.
+
+**Not yet built** on Varad's machine.

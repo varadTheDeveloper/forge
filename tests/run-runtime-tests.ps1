@@ -329,6 +329,9 @@ $cases = @(
              "webby urlpattern: function true true 42",
              "web package URLPattern in the app: true 7 false",
              "web app URLPattern in a package: true x",
+             "webby performance: number true true webby 1", "webby crypto: 4 36 true true",
+             "web package mark in the app: from-webby mark 0", "web app mark in a package: from-app mark 0",
+             "web package fills an app array: true", "web package digests app bytes: 32",
              "isolation done");
      Not = @("SHOULD NOT", "[Proxy]") },
   @{ Name = "permissions (9.4)"; File = (Join-Path $gApp "src\main.js"); Exit = 0;
@@ -399,6 +402,10 @@ $cases = @(
   @{ Name = "URLPattern data (10.5.2)"; File = "web-urlpattern-data.js"; Exit = 0; MaxSeconds = 60;
      Pre = @("--allow-read=$wptUrlPatternData"); Args = @($wptUrlPatternData);
      Has = @("urlpattern data done: 369 cases, 0 failed"); Not = @("URLPATTERN DATA FAIL", "Uncaught") },
+  @{ Name = "performance (10.6)"; File = "web-performance.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("performance done:", " 0 failed"); Not = @("PERFORMANCE FAIL", "Uncaught") },
+  @{ Name = "crypto (10.6)"; File = "web-crypto.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("crypto done:", " 0 failed"); Not = @("CRYPTO FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

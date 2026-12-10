@@ -137,7 +137,19 @@ bool OpAllows(
     X(StructuredClone, "structuredClone", None)                  \
     X(Url, "URL", None)                                          \
     X(UrlSearchParams, "URLSearchParams", None)                  \
-    X(UrlPattern, "URLPattern", None)
+    X(UrlPattern, "URLPattern", None)                            \
+    X(Crypto, "Crypto", None)                                    \
+    X(CryptoKey, "CryptoKey", None)                              \
+    X(Performance, "Performance", None)                          \
+    X(PerformanceEntry, "PerformanceEntry", None)                \
+    X(PerformanceMark, "PerformanceMark", None)                  \
+    X(PerformanceMeasure, "PerformanceMeasure", None)            \
+    X(PerformanceObserver, "PerformanceObserver", None)          \
+    X(PerformanceObserverEntryList, "PerformanceObserverEntryList", None) \
+    X(QuotaExceededError, "QuotaExceededError", None)            \
+    X(SubtleCrypto, "SubtleCrypto", None)                        \
+    X(CryptoGlobal, "crypto", None)                              \
+    X(PerformanceGlobal, "performance", None)
 
 enum class Op : uint16_t
 {

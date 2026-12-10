@@ -172,3 +172,27 @@ export function makePattern(init) {
 export function usePattern(pattern) {
   return pattern.test("https://h/items/x") + " " + pattern.exec("https://h/items/x").pathname.groups.id;
 }
+
+// Phase 10.6: performance and crypto inside a package (frozen; the
+// package's timeline is its own), and their objects across compartments.
+const packageMark = performance.mark("webby-mark", { detail: { from: "webby" } });
+log("performance: " + [typeof performance.now(), Object.isFrozen(performance), Object.isFrozen(Performance.prototype),
+                       packageMark.detail.from, performance.getEntriesByName("webby-mark").length].join(" "));
+log("crypto: " + [crypto.getRandomValues(new Uint8Array(4)).length, crypto.randomUUID().length,
+                  Object.isFrozen(crypto), Object.isFrozen(SubtleCrypto.prototype)].join(" "));
+
+export function makeMark(name) {
+  return performance.mark(name);
+}
+
+export function readMark(mark) {
+  return mark.name + " " + mark.entryType + " " + performance.getEntriesByName(mark.name).length;
+}
+
+export function fillHere(array) {
+  return crypto.getRandomValues(array) === array;
+}
+
+export function digestHere(data) {
+  return crypto.subtle.digest("SHA-256", data).then((digest) => digest.byteLength);
+}
