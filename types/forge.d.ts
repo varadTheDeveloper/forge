@@ -888,7 +888,7 @@ declare global {
     sign(algorithm: string | object, key: CryptoKey, data: ForgeBufferSource): Promise<ArrayBuffer>;
     verify(algorithm: string | object, key: CryptoKey, signature: ForgeBufferSource,
            data: ForgeBufferSource): Promise<boolean>;
-    generateKey(algorithm: string | object, extractable: boolean, keyUsages: string[]): Promise<any>;
+    generateKey(algorithm: string | object, extractable: boolean, keyUsages: readonly string[]): Promise<CryptoKey>;
     deriveKey(algorithm: string | object, baseKey: CryptoKey, derivedKeyType: string | object,
               extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
     deriveBits(algorithm: string | object, baseKey: CryptoKey, length?: number | null): Promise<ArrayBuffer>;

@@ -462,9 +462,44 @@ const WITH_DATA = new Set(["writeFileSync", "writeFile", "appendFileSync", "appe
 const WITH_OPTIONS = new Set(["readdirSync", "readdir", "mkdirSync", "mkdir", "rmSync", "rm"]);
 const WITH_ENCODING = new Set(["readFileSync", "readFile"]);
 
+// Random argument counts alone never supply all five importKey arguments.
+// Mix valid keys and short buffer views with malformed values to exercise
+// both the WebIDL checks and the native cryptographic operations.
+const hmacAlgorithm = { name: "HMAC", hash: "SHA-256" };
+const hmacKey = await crypto.subtle.importKey("raw", new Uint8Array([1, 2, 3]),
+  hmacAlgorithm, true, ["sign", "verify"]);
+const hmacMessage = new Uint8Array([3, 4, 5]);
+const hmacTag = await crypto.subtle.sign("HMAC", hmacKey, hmacMessage);
+
+function cryptoArguments(name) {
+  const data = pick([hmacMessage, new Uint8Array(0), new DataView(hmacTag, 1, 3), anyValue(true)]);
+  const hash = pick(["SHA-1", "SHA-256", "SHA-384", "SHA-512", "unknown"]);
+  const algorithm = { name: "HMAC", hash };
+  const usages = pick([["sign"], ["verify"], ["sign", "verify"], [], ["encrypt"]]);
+  switch (name) {
+    case "SubtleCrypto.digest":
+      return [hash, data];
+    case "SubtleCrypto.generateKey":
+      return [algorithm, chance(0.5), usages];
+    case "SubtleCrypto.importKey":
+      return chance(0.5) ? ["raw", data, algorithm, chance(0.5), usages]
+        : ["jwk", { kty: "oct", k: pick(["AQID", "AQ", "!", ""]) }, algorithm, false, usages];
+    case "SubtleCrypto.exportKey":
+      return [pick(["raw", "jwk", "spki"]), hmacKey];
+    case "SubtleCrypto.sign":
+      return ["HMAC", hmacKey, data];
+    case "SubtleCrypto.verify":
+      return ["HMAC", hmacKey, pick([hmacTag, new Uint8Array(32), data]), data];
+  }
+}
+
 function argumentsFor(native) {
   const name = native.name;
   const count = Math.floor(random() * 5);
+
+  if (name.startsWith("SubtleCrypto.") && chance(0.6)) {
+    return cryptoArguments(name);
+  }
 
   if (name.startsWith("fs.")) {
     const short = name.slice(3);

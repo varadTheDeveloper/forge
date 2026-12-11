@@ -98,11 +98,11 @@ const filled: Uint32Array = crypto.getRandomValues(new Uint32Array(4));
 const uuid: string = crypto.randomUUID();
 async function authenticate(bytes: Uint8Array): Promise<boolean> {
   const algorithm = { name: "HMAC", hash: "SHA-256" };
-  const key = await crypto.subtle.importKey("raw", bytes, algorithm, true, ["sign", "verify"]);
+  const key: CryptoKey = await crypto.subtle.generateKey(algorithm, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", key);
   const verifier = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"]);
   const copy: ArrayBuffer = await crypto.subtle.exportKey("raw", key);
-  const tag = await crypto.subtle.sign("HMAC", key, copy);
+  const tag = await crypto.subtle.sign("HMAC", key, bytes);
   return crypto.subtle.verify("HMAC", verifier, tag, bytes);
 }
 
