@@ -8,3 +8,15 @@ These need a person at a console, so `run-runtime-tests.ps1` cannot run them.
 | `sigint-default.js` | Run it, press Ctrl+C once. | The busy loop stops at once; exit code 130 (`echo $LASTEXITCODE`). |
 | `sigint-stuck.js` | Run it, press Ctrl+C twice. | The listener never gets to run (the loop is busy); the second Ctrl+C ends the process with code 130. |
 | `unicode.js` | Run it in Windows Terminal and in the old console window. | Every line shows the same characters as the comments in the file. |
+
+## Optional Windows HMAC checks
+
+Run these from the repository root with a local Forge build.
+
+- `node tests/manual/hmac-interop.mjs path/to/forge.exe` checks 220 cases
+  against Node's HMAC implementation. It requires Node.js.
+- `path/to/forge.exe tests/manual/hmac-verify.js` measures twelve SHA-256
+  verifications of a 4 MiB message per sample. Short and long tags skip the
+  hash. Valid and incorrect 32-byte tags both require the complete message.
+  Compare medians on the same machine. A displayed zero can reflect timer
+  resolution.
