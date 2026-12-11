@@ -43,6 +43,7 @@ function async_test(name, body, ms = 1000) {
     const finish = (error) => {
       if (!finished) {
         finished = true;
+        clearTimeout(timeout);
         if (error !== undefined) {
           fail(name, error);
         }
@@ -74,7 +75,7 @@ function async_test(name, body, ms = 1000) {
         }
       }, delay),
     };
-    setTimeout(() => finish(new Error("timed out")), ms);
+    const timeout = setTimeout(() => finish(new Error("timed out")), ms);
     try {
       body.call(t, t);
     } catch (e) {
@@ -90,13 +91,14 @@ function promise_test(name, body, ms = 1000) {
     const finish = (error) => {
       if (!finished) {
         finished = true;
+        clearTimeout(timeout);
         if (error !== undefined) {
           fail(name, error);
         }
         resolve();
       }
     };
-    setTimeout(() => finish(new Error("timed out")), ms);
+    const timeout = setTimeout(() => finish(new Error("timed out")), ms);
     Promise.resolve().then(body).then(() => finish(undefined), (e) => finish(e || new Error("rejected")));
   }));
 }

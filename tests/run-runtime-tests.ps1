@@ -492,23 +492,23 @@ foreach ($j in @($kLink, $rOutLink, $rGitLink, $mOutLink)) {
   }
 }
 
-# Phase 9.1: the native fuzzer can create folders nested deeper than 260
-# characters (Forge supports long paths), which Windows PowerShell 5.1's
-# Remove-Item cannot delete ("The system cannot find the file specified",
-# a terminating error that -ErrorAction does not catch). rd with the \\?\
-# prefix handles long paths. Folders left by earlier runs are removed too.
-# A cleanup problem is reported but never fails the run, so from here on
-# errors do not stop the script (rd writes to stderr for files in use).
-$ErrorActionPreference = "Continue"
-$roots = @($kRoot, $rRoot, $fRoot, $mRoot, $pRoot, $iRoot, $gRoot)
-$roots += @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Directory -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match '^forge-(kavach|replay|fuzz|module|package|isolation|permission)-test-[0-9a-f]{8}$' } |
-            ForEach-Object { $_.FullName })
-foreach ($root in ($roots | Select-Object -Unique)) {
+# Clean up only the scratch trees created by this invocation. Parallel
+# runs share the same temp folder. Use extended paths for deep test trees.
+$tempDirectory = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd('\')
+foreach ($root in @($kRoot, $rRoot, $fRoot, $mRoot, $pRoot, $iRoot, $gRoot)) {
   try {
-    if (Test-Path -LiteralPath $root) {
-      cmd /c rd /s /q "\\?\$root" 2>&1 | Out-Null
-      if (Test-Path -LiteralPath $root) { Write-Host "[runtime-test] note: could not remove $root" }
+    $fullPath = [System.IO.Path]::GetFullPath($root)
+    if ([System.IO.Path]::GetDirectoryName($fullPath) -ne $tempDirectory -or
+        [System.IO.Path]::GetFileName($fullPath) -notmatch '^forge-(kavach|replay|fuzz|module|package|isolation|permission)-test-[0-9a-f]{8}$') {
+      throw "Unexpected scratch path"
+    }
+    if (Test-Path -LiteralPath $fullPath) {
+      $directory = Get-Item -LiteralPath $fullPath -Force
+      if ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "Scratch root is a link"
+      }
+      $extended = if ($fullPath.StartsWith('\\')) { '\\?\UNC\' + $fullPath.Substring(2) } else { '\\?\' + $fullPath }
+      [System.IO.Directory]::Delete($extended, $true)
     }
   } catch {
     Write-Host "[runtime-test] note: could not remove $root ($($_.Exception.Message))"

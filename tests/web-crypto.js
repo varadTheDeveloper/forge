@@ -43,13 +43,14 @@ function promise_test(name, body, ms = 5000) {
     const finish = (error) => {
       if (!finished) {
         finished = true;
+        clearTimeout(timeout);
         if (error !== undefined) {
           fail(name, error);
         }
         resolve();
       }
     };
-    setTimeout(() => finish(new Error("timed out")), ms);
+    const timeout = setTimeout(() => finish(new Error("timed out")), ms);
     Promise.resolve().then(body).then(() => finish(undefined), (e) => finish(e || new Error("rejected")));
   }));
 }
@@ -609,6 +610,15 @@ promise_test("digest details", async () => {
   assert_equals(hex(await crypto.subtle.digest("SHA-512", new Uint16Array(0))).slice(0, 16), "cf83e1357eefb8bd", "SHA-512");
   const offset = new Uint8Array([0, 0x61, 0x62, 0x63, 0]).subarray(1, 4);
   assert_equals(hex(await crypto.subtle.digest("SHA-256", offset)), hex(sha256), "only the view's bytes");
+  assert_equals(hex(await crypto.subtle.digest("sHa-256", abc)), hex(sha256), "mixed ASCII case");
+  const longName = "SHA-256".repeat(10000);
+  try {
+    await crypto.subtle.digest(longName, abc);
+    throw new Error("accepted an oversized algorithm name");
+  } catch (error) {
+    assert_equals(error.name, "NotSupportedError");
+    assert_true(error.message.length < 256, "error message stays bounded");
+  }
   await rejectsWith("NotSupportedError", crypto.subtle.digest("SHA-224", abc), "an unknown hash");
   await rejectsWith("NotSupportedError", crypto.subtle.digest("SHA256", abc), "a name without the dash");
   await rejectsWith("NotSupportedError", crypto.subtle.digest("\u017FHA-256", abc), "U+017F does not match 's'");

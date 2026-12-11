@@ -4435,3 +4435,23 @@ per build, with run order alternating and matching digest checksums.
 |---|---:|---:|
 | 64 bytes, 50,000 calls | 122.6 ms | 87.2 ms |
 | 4 KiB, 20,000 calls | 86.6 ms | 72.4 ms |
+
+### Phase 10.6 follow-up (2026-12-12)
+
+Digest lookup now checks the length before comparing names and handles
+canonical names directly. Mixed ASCII case still works. The regression
+test for an oversized name failed on 526a201 and passes now. Unknown
+names produce a fixed-size error message.
+
+On Windows, the pinned ESR 153 build completed with zero compiler warnings.
+The self-test, all 53 runtime cases and all 25 MSVC test programs passed.
+The Web API tests cancel their timeout on completion. The runner cleans
+only its own scratch trees. A separate matching directory survived the run.
+
+With the same SHA-256 workload as above, 11 alternating runs per build
+gave these median times compared with 526a201 on the same machine.
+
+| Input and calls | 526a201 | Updated lookup |
+|---|---:|---:|
+| 64 bytes, 50,000 calls | 89.9 ms | 79.6 ms |
+| 4 KiB, 20,000 calls | 75.0 ms | 69.9 ms |

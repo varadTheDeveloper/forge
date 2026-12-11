@@ -5423,23 +5423,8 @@ R"FORGEJS(      return this === performanceObject ? filterEntries(userTimingBuff
   // Digests, by normalized name (the algorithms registered for "digest").
   // Numbers are runtime/Crypto.h's Hash.
   const kDigestAlgorithms = { __proto__: null, 'SHA-1': 0, 'SHA-256': 1, 'SHA-384': 2, 'SHA-512': 3 };
-  const kDigestNames = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
-
-  // ASCII lowercase (algorithm names match ASCII case-insensitively; a
-  // non-ASCII letter such as U+212A KELVIN SIGN must not match "k").
-  function asciiLower(s) {
-    let result = '';
-
-    for (let i = 0; i < s.length; i++) {
-      const c = s[i];
-      result += c >= 'A' && c <= 'Z' ? StringFromCharCode(StringPrototypeCharCodeAt(s, i) + 32) : c;
-    }
-
-    return result;
-  }
-
   // The "normalize an algorithm" steps for "digest": an AlgorithmIdentifier
-  // (an object, or a string as { name }) to its registered name, or a
+  // (an object, or a string as { name }) to its native hash selector, or a
   // thrown TypeError (no name) or NotSupportedError (unknown name).
   function normalizeDigestAlgorithm(algorithm) {
     let name;
@@ -5456,23 +5441,32 @@ R"FORGEJS(      return this === performanceObject ? filterEntries(userTimingBuff
       name = `${algorithm}`;
     }
 
-    const lower = asciiLower(name);
+    // Bound the work before looking up or copying a caller-provided name.
+    // The only registered names are SHA-1, SHA-256, SHA-384 and SHA-512.
+    if (name.length === 5 || name.length === 7) {
+      const direct = kDigestAlgorithms[name];
+      if (direct !== undefined) {
+        return direct;
+      }
 
-    for (let i = 0; i < kDigestNames.length; i++) {
-      if (asciiLower(kDigestNames[i]) === lower) {
-        return kDigestNames[i];
+      if ((name[0] === 's' || name[0] === 'S') &&
+          (name[1] === 'h' || name[1] === 'H') &&
+          (name[2] === 'a' || name[2] === 'A')) {
+        const hash = kDigestAlgorithms['SHA' + StringPrototypeSlice(name, 3)];
+        if (hash !== undefined) {
+          return hash;
+        }
       }
     }
 
-    throw new DOMException(`SubtleCrypto: '${name}' is not a supported algorithm for this operation.`,
-                           'NotSupportedError');
+    throw new DOMException('SubtleCrypto: unsupported digest algorithm.', 'NotSupportedError');
   }
 
   // A promise of this realm, resolved or rejected in a task of its own, as
   // the Web Cryptography API resolves its promises.
+  function settleInTask(work) {
 )FORGEJS",
-R"FORGEJS(  function settleInTask(work) {
-    return new PromiseCtor((resolve, reject) => {
+R"FORGEJS(    return new PromiseCtor((resolve, reject) => {
       let outcome;
       let failed = false;
 
@@ -5558,8 +5552,8 @@ R"FORGEJS(  function settleInTask(work) {
           throw typeError('SubtleCrypto.digest: data is not an ArrayBuffer or a view of one.');
         }
 
-        const name = normalizeDigestAlgorithm(algorithm);
-        const digest = nativeDigest(kDigestAlgorithms[name], data);
+        const hash = normalizeDigestAlgorithm(algorithm);
+        const digest = nativeDigest(hash, data);
 
         if (digest === null) {
           throw typeError('SubtleCrypto.digest: data is a view of shared memory.');
@@ -5712,9 +5706,9 @@ R"FORGEJS(  function settleInTask(work) {
   const performanceAttributeNames = ['performance', 'crypto'];
 
   for (let i = 0; i < performanceAttributeNames.length; i++) {
+    const desc = ObjectGetOwnPropertyDescriptor(performanceAttributes, performanceAttributeNames[i]);
 )FORGEJS",
-R"FORGEJS(    const desc = ObjectGetOwnPropertyDescriptor(performanceAttributes, performanceAttributeNames[i]);
-    ObjectDefineProperty(global, performanceAttributeNames[i], {
+R"FORGEJS(    ObjectDefineProperty(global, performanceAttributeNames[i], {
       get: desc.get, set: desc.set, enumerable: true, configurable: true,
     });
   }
