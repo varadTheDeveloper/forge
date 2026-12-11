@@ -96,11 +96,13 @@ new PerformanceObserver((list, observer) => { void list.getEntries().length; obs
   .observe({ type: "mark", buffered: true });
 const filled: Uint32Array = crypto.getRandomValues(new Uint32Array(4));
 const uuid: string = crypto.randomUUID();
+// @ts-expect-error  keys must be imported or generated
+new CryptoKey();
 async function authenticate(bytes: Uint8Array): Promise<boolean> {
   const algorithm = { name: "HMAC", hash: "SHA-256" };
   const key: CryptoKey = await crypto.subtle.generateKey(algorithm, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", key);
-  const verifier = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"]);
+  const verifier = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"] as const);
   const copy: ArrayBuffer = await crypto.subtle.exportKey("raw", key);
   const tag = await crypto.subtle.sign("HMAC", key, bytes);
   return crypto.subtle.verify("HMAC", verifier, tag, bytes);

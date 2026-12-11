@@ -869,6 +869,7 @@ declare global {
 
   /** A Web Crypto key. Raw and JWK HMAC keys are supported on Windows. */
   class CryptoKey {
+    private constructor();
     readonly type: "secret" | "private" | "public";
     readonly extractable: boolean;
     readonly algorithm: object;
@@ -893,7 +894,7 @@ declare global {
               extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
     deriveBits(algorithm: string | object, baseKey: CryptoKey, length?: number | null): Promise<ArrayBuffer>;
     importKey(format: string, keyData: ForgeBufferSource | object, algorithm: string | object,
-              extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
+              extractable: boolean, keyUsages: readonly string[]): Promise<CryptoKey>;
     exportKey(format: "jwk", key: CryptoKey): Promise<{
       kty: "oct"; alg: string; k: string; ext: boolean; key_ops: string[];
     }>;
