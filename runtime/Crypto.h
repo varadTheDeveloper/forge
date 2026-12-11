@@ -46,4 +46,10 @@ bool Digest(
     forge::core::Size count,
     forge::core::u8* out) noexcept;
 
+/// Compute a full-length HMAC using a nonempty raw secret.
+[[nodiscard]]
+bool Hmac(Hash hash, const forge::core::u8* key, forge::core::Size keyLength,
+          const forge::core::u8* data, forge::core::Size count,
+          forge::core::u8* out) noexcept;
+
 } // namespace forge::runtime::crypto

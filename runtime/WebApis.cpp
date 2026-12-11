@@ -1907,6 +1907,26 @@ bool NativeGetRandomValues(JSContext* cx, unsigned argc, JS::Value* vp)
     return true;
 }
 
+bool ReturnBytes(JSContext* cx, const JS::CallArgs& args, const u8* out, size_t outLength)
+{
+    JS::RootedObject buffer(cx, JS::NewArrayBuffer(cx, outLength));
+
+    if (!buffer)
+    {
+        return false;
+    }
+
+    {
+        JS::AutoCheckCannotGC nogc;
+        bool isSharedMemory = false;
+        uint8_t* bytes = JS::GetArrayBufferData(buffer, &isSharedMemory, nogc);
+        memcpy(bytes, out, outLength);
+    }
+
+    args.rval().setObject(*buffer);
+    return true;
+}
+
 /// digest(hash, data) -> a new ArrayBuffer with the digest of the bytes of
 /// `data` (a BufferSource: a detached one has no bytes), or null if `data`
 /// is a view of shared memory (not [AllowShared]; Forge has no shared
@@ -1956,22 +1976,132 @@ bool NativeDigest(JSContext* cx, unsigned argc, JS::Value* vp)
     }
 
     const size_t outLength = static_cast<size_t>(crypto::DigestLength(hash));
-    JS::RootedObject buffer(cx, JS::NewArrayBuffer(cx, outLength));
+    return ReturnBytes(cx, args, out, outLength);
+}
 
+// Snapshot the exact view range without consulting user-defined getters.
+// Reacquire the source after allocation because the GC can move it.
+bool NativeCopyKey(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    const u8* data = nullptr;
+    size_t length = 0;
+
+    if (argc != 1 || !args[0].isObject() ||
+        !BufferSourceBytes(&args[0].toObject(), &data, &length))
+    {
+        return Misuse(cx, "copyKey");
+    }
+
+    JS::RootedObject buffer(cx, JS::NewArrayBuffer(cx, length));
     if (!buffer)
     {
         return false;
     }
 
+    if (length != 0)
     {
         JS::AutoCheckCannotGC nogc;
-        bool isSharedMemory = false;
-        uint8_t* bytes = JS::GetArrayBufferData(buffer, &isSharedMemory, nogc);
-        memcpy(bytes, out, outLength);
+        size_t current = 0;
+        bool shared = false;
+        if (!BufferSourceBytes(&args[0].toObject(), &data, &current) || current != length)
+        {
+            return Misuse(cx, "copyKey");
+        }
+
+        memcpy(JS::GetArrayBufferData(buffer, &shared, nogc), data, length);
     }
 
     args.rval().setObject(*buffer);
     return true;
+}
+
+// Key generation uses the OS generator directly. The public
+// getRandomValues quota applies to typed-array fills only.
+bool NativeGenerateKeyBytes(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    if (argc != 1 || !args[0].isInt32() || args[0].toInt32() <= 0 ||
+        args[0].toInt32() > 0x20000000)
+    {
+        return Misuse(cx, "generateKeyBytes");
+    }
+
+    const auto count = static_cast<size_t>(args[0].toInt32());
+    JS::RootedObject buffer(cx, JS::NewArrayBuffer(cx, count));
+    if (!buffer)
+    {
+        return false;
+    }
+
+    JS::AutoCheckCannotGC nogc;
+    bool shared = false;
+    auto* bytes = JS::GetArrayBufferData(buffer, &shared, nogc);
+    if (!bytes || !crypto::RandomBytes(bytes, count))
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    args.rval().setObject(*buffer);
+    return true;
+}
+
+// hmac(hash, key, data[, signature]) returns a tag or a verification result.
+bool NativeHmac(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    if ((argc != 3 && argc != 4) || !args[0].isInt32() || args[0].toInt32() < 0 ||
+        args[0].toInt32() > static_cast<int32_t>(crypto::Hash::Sha512) ||
+        !args[1].isObject() || !args[2].isObject() || (argc == 4 && !args[3].isObject()))
+    {
+        return Misuse(cx, "hmac");
+    }
+
+    const auto hash = static_cast<crypto::Hash>(args[0].toInt32());
+    const size_t tagLength = crypto::DigestLength(hash);
+    u8 tag[crypto::kMaxDigestLength];
+    bool ok = false;
+    {
+        JS::AutoCheckCannotGC nogc;
+        const u8* key = nullptr;
+        const u8* data = nullptr;
+        const u8* signature = nullptr;
+        size_t keyLength = 0;
+        size_t length = 0;
+        size_t signatureLength = 0;
+        if (!BufferSourceBytes(&args[1].toObject(), &key, &keyLength) ||
+            !BufferSourceBytes(&args[2].toObject(), &data, &length) ||
+            (argc == 4 && !BufferSourceBytes(&args[3].toObject(), &signature, &signatureLength)))
+        {
+            return Misuse(cx, "hmac");
+        }
+
+        ok = crypto::Hmac(hash, key, keyLength, data, length, tag);
+        if (ok && argc == 4)
+        {
+            // Tag length is public. Read every byte of an equal-length tag.
+            volatile u8 difference = 0;
+            if (signatureLength == tagLength)
+            {
+                for (size_t i = 0; i < tagLength; ++i)
+                {
+                    difference = static_cast<u8>(difference | (tag[i] ^ signature[i]));
+                }
+            }
+
+            args.rval().setBoolean(signatureLength == tagLength && difference == 0);
+            return true;
+        }
+    }
+
+    if (!ok)
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    return ReturnBytes(cx, args, tag, tagLength);
 }
 
 const JSFunctionSpec kNatives[] = {
@@ -2005,6 +2135,9 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("timeOrigin", NativeTimeOrigin, 0, 0),
     JS_FN("getRandomValues", NativeGetRandomValues, 1, 0),
     JS_FN("digest", NativeDigest, 2, 0),
+    JS_FN("copyKey", NativeCopyKey, 1, 0),
+    JS_FN("generateKeyBytes", NativeGenerateKeyBytes, 1, 0),
+    JS_FN("hmac", NativeHmac, 3, 0),
     JS_FS_END,
 };
 

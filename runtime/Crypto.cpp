@@ -32,18 +32,18 @@ bool NtSuccess(NTSTATUS status) noexcept
     return status >= 0;
 }
 
-BCRYPT_ALG_HANDLE AlgorithmHandle(Hash hash) noexcept
+BCRYPT_ALG_HANDLE AlgorithmHandle(Hash hash, bool keyed) noexcept
 {
     switch (hash)
     {
     case Hash::Sha1:
-        return BCRYPT_SHA1_ALG_HANDLE;
+        return keyed ? BCRYPT_HMAC_SHA1_ALG_HANDLE : BCRYPT_SHA1_ALG_HANDLE;
     case Hash::Sha256:
-        return BCRYPT_SHA256_ALG_HANDLE;
+        return keyed ? BCRYPT_HMAC_SHA256_ALG_HANDLE : BCRYPT_SHA256_ALG_HANDLE;
     case Hash::Sha384:
-        return BCRYPT_SHA384_ALG_HANDLE;
+        return keyed ? BCRYPT_HMAC_SHA384_ALG_HANDLE : BCRYPT_SHA384_ALG_HANDLE;
     case Hash::Sha512:
-        return BCRYPT_SHA512_ALG_HANDLE;
+        return keyed ? BCRYPT_HMAC_SHA512_ALG_HANDLE : BCRYPT_SHA512_ALG_HANDLE;
     }
 
     return nullptr;
@@ -69,10 +69,11 @@ bool RandomBytes(u8* out, Size count) noexcept
     return true;
 }
 
-bool Digest(Hash hash, const u8* data, Size count, u8* out) noexcept
+static bool ComputeHash(Hash hash, const u8* key, Size keyLength,
+                        const u8* data, Size count, u8* out) noexcept
 {
     // Windows 10 and later provide predefined handles for the SHA algorithms.
-    BCRYPT_ALG_HANDLE algorithm = AlgorithmHandle(hash);
+    BCRYPT_ALG_HANDLE algorithm = AlgorithmHandle(hash, key != nullptr);
 
     if (algorithm == nullptr)
     {
@@ -80,7 +81,8 @@ bool Digest(Hash hash, const u8* data, Size count, u8* out) noexcept
     }
 
     BCRYPT_HASH_HANDLE handle = nullptr;
-    bool ok = NtSuccess(BCryptCreateHash(algorithm, &handle, nullptr, 0, nullptr, 0, 0));
+    bool ok = NtSuccess(BCryptCreateHash(algorithm, &handle, nullptr, 0,
+                                         const_cast<PUCHAR>(key), static_cast<ULONG>(keyLength), 0));
 
     while (ok && count > 0)
     {
@@ -102,6 +104,21 @@ bool Digest(Hash hash, const u8* data, Size count, u8* out) noexcept
     }
 
     return ok;
+}
+
+bool Digest(Hash hash, const u8* data, Size count, u8* out) noexcept
+{
+    return ComputeHash(hash, nullptr, 0, data, count, out);
+}
+
+bool Hmac(Hash hash, const u8* key, Size keyLength, const u8* data, Size count, u8* out) noexcept
+{
+    if (key == nullptr || keyLength == 0 || keyLength > 0xFFFFFFFFu)
+    {
+        return false;
+    }
+
+    return ComputeHash(hash, key, keyLength, data, count, out);
 }
 
 #else
@@ -127,6 +144,11 @@ bool RandomBytes(u8* out, Size count) noexcept
     }
 
     return true;
+}
+
+bool Hmac(Hash, const u8*, Size, const u8*, Size, u8*) noexcept
+{
+    return false;
 }
 
 bool Digest(Hash, const u8*, Size, u8*) noexcept

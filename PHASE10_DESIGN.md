@@ -8,18 +8,18 @@ Phase 11 adds `fetch` and the rest of the network APIs.
 
 Each step lands with its tests, its rows in `kavach/Ops.h`, its
 declarations in `types/forge.d.ts` and its WinterTC.md rows (decision D20:
-an entry is ✅ only when tests cover it).
+an entry is âœ… only when tests cover it).
 
 | Step | APIs | Notes |
 |---|---|---|
 | 10.1 | `DOMException`, `atob`, `btoa`, `TextEncoder`, `TextDecoder` | The architecture of section 2. Done: see HISTORY.md. |
-| 10.2 | `EventTarget`, `Event`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `reportError`, the global `error` / `unhandledrejection` / `rejectionhandled` events and `on…` properties, `self`, `navigator.userAgent` (`"Forge"`) | Done: section 5. An uncaught error first fires `error` on the program's global; exit code 1 only if no listener cancels it (D28). |
+| 10.2 | `EventTarget`, `Event`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `reportError`, the global `error` / `unhandledrejection` / `rejectionhandled` events and `onâ€¦` properties, `self`, `navigator.userAgent` (`"Forge"`) | Done: section 5. An uncaught error first fires `error` on the program's global; exit code 1 only if no listener cancels it (D28). |
 | 10.3 | `AbortController`, `AbortSignal` (`abort`, `timeout`, `any`), the `signal` option of `addEventListener`; WPT coverage (section 4) | Section 6. WPT cases are transcribed and recorded, not run (D29, section 4). |
 | 10.4 | `structuredClone`, `MessageChannel`, `MessagePort`, `MessageEvent` | Section 7. Clone through the engine's structured clone with Forge's callbacks; transfer of `ArrayBuffer` and `MessagePort`. |
 | 10.5 | `URL`, `URLSearchParams` | Section 8. A WHATWG URL parser in portable C++ with IDNA from Forge's own Unicode tables, unit-tested and fuzzed like `runtime/Encoding`, and checked against WPT's URL data. |
 | 10.5.2 | `URLPattern` | Section 9. The pattern compiler in `WebApis.js`, canonicalization through the 10.5 parser. |
 | 10.6 | `performance` (`now`, `timeOrigin`, marks, measures, `PerformanceObserver`), `crypto` (`getRandomValues`, `randomUUID`, `subtle.digest`), `QuotaExceededError` | Section 10. `performance.now()` is coarsened to 0.1 ms (Spectre). Randomness and digests on Windows CNG (BCrypt), never a JS implementation. |
-| 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | On CNG, like 10.6. Until then these operations reject with `NotSupportedError`. |
+| 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | Section 11 covers HMAC on CNG. AES and key derivation remain pending. |
 | 10.6.2 | `SubtleCrypto`: ECDSA, ECDH, RSA (OAEP, PSS, PKCS1 v1.5), Ed25519, X25519; SPKI and PKCS8 keys | On CNG. |
 | 10.7 | `Blob`, `File`, `FormData` | |
 | 10.8 | Streams (13 interfaces), `TextEncoderStream`, `TextDecoderStream`, `CompressionStream`, `DecompressionStream` | Compression on a vendored zlib-compatible library or Windows' own; chosen when 10.8 starts. |
@@ -574,3 +574,18 @@ Windows) in both CI test jobs; the fuzzer covers the new methods (the
 uses marks, `getRandomValues` and `digest` across compartments.
 `tests/wpt/coverage.json` now tracks `hr-time/`, `user-timing/` and
 `WebCryptoAPI/digest/`.
+
+## 11. Phase 10.6.1, HMAC keys
+
+Generate HMAC keys or import them from raw bytes and JSON Web Keys
+for the four SHA algorithms supported by digest. Generated keys default to
+the hash block size. A partial final byte keeps its high bits. JWK import
+checks the octet key type, canonical base64url, algorithm, allowed operations
+and extractability. The engine supplies the base64url codec. Import snapshots the exact BufferSource range. Each realm keeps
+the bytes and usage flags in a private WeakMap. Public algorithm metadata
+is descriptive only. A non-extractable key can sign or verify according
+to its usages. Export always returns an independent copy.
+
+Windows CNG computes each HMAC. Verification compares all bytes of
+equal-length tags in native code. Test against RFC 4231 and RFC 2202,
+including mismatches, usage enforcement, and mutation of caller buffers.

@@ -196,3 +196,10 @@ export function fillHere(array) {
 export function digestHere(data) {
   return crypto.subtle.digest("SHA-256", data).then((digest) => digest.byteLength);
 }
+
+export async function authenticate(data) {
+  const algorithm = { name: "HMAC", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("raw", data, algorithm, false, ["sign", "verify"]);
+  const tag = await crypto.subtle.sign("HMAC", key, data);
+  return crypto.subtle.verify("HMAC", key, tag, data);
+}

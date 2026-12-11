@@ -332,6 +332,7 @@ $cases = @(
              "webby performance: number true true webby 1", "webby crypto: 4 36 true true",
              "web package mark in the app: from-webby mark 0", "web app mark in a package: from-app mark 0",
              "web package fills an app array: true", "web package digests app bytes: 32",
+             "web package HMAC: true",
              "isolation done");
      Not = @("SHOULD NOT", "[Proxy]") },
   @{ Name = "permissions (9.4)"; File = (Join-Path $gApp "src\main.js"); Exit = 0;

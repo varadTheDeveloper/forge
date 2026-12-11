@@ -347,6 +347,7 @@ const WEB = ["atob", "btoa", "TextEncoder.encode", "TextEncoder.encodeInto", "Te
              "Performance.clearMeasures", "Performance.getEntriesByName", "new PerformanceMark",
              "new PerformanceObserver", "PerformanceObserver.observe", "PerformanceObserver.takeRecords",
              "Crypto.getRandomValues", "Crypto.randomUUID", "SubtleCrypto.digest", "SubtleCrypto.importKey",
+             "SubtleCrypto.exportKey", "SubtleCrypto.generateKey", "SubtleCrypto.sign", "SubtleCrypto.verify",
              "new QuotaExceededError"];
 natives.push({ name: "atob", fn: atob, self: globalThis });
 natives.push({ name: "btoa", fn: btoa, self: globalThis });
@@ -444,7 +445,7 @@ for (const method of ["observe", "takeRecords"]) {
 for (const method of ["getRandomValues", "randomUUID"]) {
   natives.push({ name: `Crypto.${method}`, fn: Crypto.prototype[method], self: crypto });
 }
-for (const method of ["digest", "importKey"]) {
+for (const method of ["digest", "importKey", "exportKey", "generateKey", "sign", "verify"]) {
   natives.push({ name: `SubtleCrypto.${method}`, fn: SubtleCrypto.prototype[method], self: crypto.subtle });
 }
 natives.push({ name: "new QuotaExceededError", fn(...a) { return new QuotaExceededError(...a); }, self: undefined });

@@ -10,8 +10,8 @@
 // digest vectors, are under WPT's 3-Clause BSD License
 // (tests/wpt/LICENSE.md).
 //
-// The other SubtleCrypto operations arrive in Phase 10.6.1 and 10.6.2;
-// until then they reject with a NotSupportedError, which is checked here.
+// Phase 10.6.1 adds HMAC generation, import, export, signing and verification.
+// The remaining algorithms still reject with NotSupportedError.
 //
 // Every failure prints a line starting with "CRYPTO FAIL"; the last line is
 // "crypto done: <checks> checks, <failures> failed".
@@ -639,15 +639,148 @@ promise_test("digest details", async () => {
   assert_equals(order.join(), "microtask,digest", "settled in a task");
 });
 
+// RFC 2202 and RFC 4231, test case 1.
+promise_test("raw HMAC keys and known answers", async () => {
+  const subtle = crypto.subtle;
+  const data = new TextEncoder().encode("Hi There");
+  const vectors = [
+    ["SHA-1", "b617318655057264e28bc0b6fb378c8ef146be00"],
+    ["SHA-256", "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"],
+    ["SHA-384", "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6"],
+    ["SHA-512", "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cde" +
+                "daa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854"],
+  ];
+  for (const [hash, expected] of vectors) {
+    const raw = new Uint8Array(22).subarray(1, 21).fill(11);
+    const pendingKey = subtle.importKey("raw", raw, { name: "hMaC", hash }, true, ["verify", "sign"]);
+    raw.fill(0);
+    const key = await pendingKey;
+    assert_true(key instanceof CryptoKey);
+    assert_equals(key.algorithm.hash.name, hash);
+    assert_equals(key.algorithm.length, 160);
+    assert_equals(key.usages.join(), "sign,verify");
+    assert_true(Object.isFrozen(key.usages));
+    key.algorithm.hash.name = "unused";
+    const exported = await subtle.exportKey("raw", key);
+    assert_true(new Uint8Array(exported).every(b => b === 11));
+    new Uint8Array(exported).fill(0);
+    const tag = new Uint8Array(await subtle.sign("HMAC", key, data));
+    assert_equals(Array.from(tag, b => b.toString(16).padStart(2, "0")).join(""), expected, hash);
+    assert_true(await subtle.verify({ name: "hmac" }, key, tag, data));
+    assert_false(await subtle.verify("HMAC", key, tag.subarray(1), data));
+    tag[0] ^= 1;
+    assert_false(await subtle.verify("HMAC", key, tag, data));
+  }
+});
+
+promise_test("HMAC enforces private usage and extraction flags", async () => {
+  const subtle = crypto.subtle;
+  const algorithm = { name: "HMAC", hash: "SHA-256" };
+  const data = new Uint8Array([1, 2, 3]);
+  const key = await subtle.importKey("raw", data, algorithm, false, ["sign"]);
+  const tag = await subtle.sign("HMAC", key, data);
+  Object.defineProperty(key, "extractable", { value: true });
+  Object.defineProperty(key, "usages", { value: ["verify"] });
+  await rejectsWith("InvalidAccessError", subtle.exportKey("raw", key), "private key");
+  await rejectsWith("InvalidAccessError", subtle.verify("HMAC", key, tag, data), "sign only");
+  const verifier = await subtle.importKey("raw", data, algorithm, false, ["verify"]);
+  assert_true(await subtle.verify("HMAC", verifier, tag, data));
+  await rejectsWith("InvalidAccessError", subtle.sign("HMAC", verifier, data), "verify only");
+  await rejectsWith("TypeError", subtle.sign("HMAC", {}, data), "fake key");
+  await rejectsWith("DataError", subtle.importKey("raw", new Uint8Array(), algorithm, false, ["sign"]), "empty");
+  await rejectsWith("SyntaxError", subtle.importKey("raw", data, algorithm, false, ["encrypt"]), "wrong usage");
+  await rejectsWith("SyntaxError", subtle.importKey("raw", data, algorithm, false, []), "no usages");
+  await rejectsWith("TypeError", subtle.importKey("raw", data, "HMAC", false, ["sign"]), "missing hash");
+  for (const method of ["sign", "verify", "importKey", "exportKey"]) {
+    await rejectsWith("TypeError", subtle[method](), method);
+    await rejectsWith("TypeError", subtle[method].call({}), method);
+  }
+});
+
+promise_test("HMAC generation, key length and round trip", async () => {
+  const subtle = crypto.subtle;
+  const data = new Uint8Array(0);
+  for (const [hash, bits] of [["SHA-1", 512], ["SHA-256", 512], ["SHA-384", 1024], ["SHA-512", 1024]]) {
+    const algorithm = { name: "HMAC", hash };
+    const key = await subtle.generateKey(algorithm, true, ["sign"]);
+    assert_equals(key.algorithm.length, bits);
+    const bytes = await subtle.exportKey("raw", key);
+    assert_equals(bytes.byteLength, bits / 8);
+    const second = await subtle.generateKey(algorithm, true, ["sign"]);
+    const other = new Uint8Array(await subtle.exportKey("raw", second));
+    assert_true(new Uint8Array(bytes).some((b, i) => b !== other[i]));
+    const verifier = await subtle.importKey("raw", bytes, algorithm, false, ["verify"]);
+    const tag = await subtle.sign("HMAC", key, data);
+    assert_true(await subtle.verify("HMAC", verifier, tag, data));
+  }
+  const algorithm = { name: "HMAC", hash: "SHA-256", length: 9 };
+  const key = await subtle.importKey("raw", new Uint8Array([255, 255]), algorithm, true, ["sign"]);
+  assert_equals(new Uint8Array(await subtle.exportKey("raw", key)).join(), "255,128");
+  const generated = await subtle.generateKey(algorithm, true, ["verify"]);
+  assert_equals(new Uint8Array(await subtle.exportKey("raw", generated))[1] & 127, 0);
+  algorithm.length = 0;
+  await rejectsWith("OperationError", subtle.generateKey(algorithm, false, ["sign"]), "zero bits");
+  algorithm.length = 8;
+  await rejectsWith("DataError", subtle.importKey("raw", new Uint8Array(2), algorithm, false, ["sign"]), "short");
+  algorithm.length = 17;
+  await rejectsWith("DataError", subtle.importKey("raw", new Uint8Array(2), algorithm, false, ["sign"]), "long");
+});
+
+promise_test("HMAC JSON Web Key metadata, encoding and usage restrictions", async () => {
+  const subtle = crypto.subtle;
+  const algorithm = { name: "HMAC", hash: "SHA-256" };
+  const jwk = { kty: "oct", k: "-_8", alg: "HS256", key_ops: ["sign"], ext: true, use: "sig" };
+  const key = await subtle.importKey("jwk", jwk, algorithm, true, ["sign"]);
+  const exported = await subtle.exportKey("jwk", key);
+  assert_equals(exported.k, jwk.k);
+  assert_equals(exported.kty, "oct");
+  assert_equals(exported.alg, "HS256");
+  assert_equals(exported.ext, true);
+  assert_equals(exported.key_ops.join(), "sign");
+  exported.key_ops.push("verify");
+  assert_equals(key.usages.join(), "sign");
+  assert_equals(new Uint8Array(await subtle.exportKey("raw", key)).join(), "251,255");
+  for (const change of [{ kty: "EC" }, { alg: "HS384" }, { k: "-_8=" }, { k: "-_9" }, { k: "+/8" },
+                        { k: "" }, { k: undefined }, { k: " -_8" }, { use: "enc" }, { ext: false },
+                        { key_ops: ["verify"] }, { key_ops: ["sign", "sign"] }]) {
+    await rejectsWith("DataError", subtle.importKey("jwk", { ...jwk, ...change }, algorithm, true, ["sign"]),
+                      JSON.stringify(change));
+  }
+  const privateKey = await subtle.importKey("jwk", { ...jwk, ext: false }, algorithm, false, ["sign"]);
+  await rejectsWith("InvalidAccessError", subtle.exportKey("jwk", privateKey), "private JWK");
+});
+
+promise_test("HMAC snapshots input and protects internal key material", async () => {
+  const subtle = crypto.subtle;
+  const algorithm = { name: "HMAC", hash: "SHA-256" };
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const key = await subtle.importKey("raw", bytes, algorithm, false, ["sign", "verify"]);
+  const input = new Uint8Array([0, 10, 11, 0]);
+  const sign = subtle.sign("HMAC", key, new DataView(input.buffer, 1, 2));
+  input.fill(0);
+  const tag = new Uint8Array(await sign);
+  const original = new Uint8Array([10, 11]);
+  const verify = subtle.verify("HMAC", key, tag, original);
+  original.fill(0);
+  tag.fill(0);
+  assert_true(await verify);
+  assert_false(await subtle.verify("HMAC", key, new Uint8Array(0), input));
+  assert_throws_dom("DataCloneError", () => structuredClone(key), "key does not serialize");
+  await rejectsWith("TypeError", subtle.sign("HMAC", Object.create(key), input), "inherited key");
+  await rejectsWith("TypeError", subtle.sign("HMAC", new Proxy(key, {}), input), "proxied key");
+  await rejectsWith("NotSupportedError", subtle.sign("RSA-PSS", key, input), "wrong algorithm");
+  await rejectsWith("TypeError", subtle.verify("HMAC", key, null, input), "invalid signature");
+  await rejectsWith("TypeError", subtle.importKey("raw", bytes, algorithm, true, ["unknown"]), "unknown usage");
+});
+
 promise_test("the other SubtleCrypto operations are not supported yet", async () => {
   const key = {};
   const data = new Uint8Array(1);
   const calls = [
     ["encrypt", ["AES-GCM", key, data], 3], ["decrypt", ["AES-GCM", key, data], 3],
-    ["sign", ["HMAC", key, data], 3], ["verify", ["HMAC", key, data, data], 4],
     ["generateKey", ["AES-GCM", false, ["encrypt"]], 3], ["deriveKey", ["HKDF", key, "AES-GCM", false, []], 5],
-    ["deriveBits", ["HKDF", key, 256], 2], ["importKey", ["raw", data, "HMAC", false, ["sign"]], 5],
-    ["exportKey", ["raw", key], 2], ["wrapKey", ["raw", key, key, "AES-KW"], 4],
+    ["deriveBits", ["HKDF", key, 256], 2],
+    ["wrapKey", ["raw", key, key, "AES-KW"], 4],
     ["unwrapKey", ["raw", data, key, "AES-KW", "AES-GCM", false, []], 7],
   ];
   for (const [name, args, required] of calls) {

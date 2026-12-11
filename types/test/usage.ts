@@ -96,6 +96,16 @@ new PerformanceObserver((list, observer) => { void list.getEntries().length; obs
   .observe({ type: "mark", buffered: true });
 const filled: Uint32Array = crypto.getRandomValues(new Uint32Array(4));
 const uuid: string = crypto.randomUUID();
+async function authenticate(bytes: Uint8Array): Promise<boolean> {
+  const algorithm = { name: "HMAC", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("raw", bytes, algorithm, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", key);
+  const verifier = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"]);
+  const copy: ArrayBuffer = await crypto.subtle.exportKey("raw", key);
+  const tag = await crypto.subtle.sign("HMAC", key, copy);
+  return crypto.subtle.verify("HMAC", verifier, tag, bytes);
+}
+
 const digestPromise: Promise<ArrayBuffer> = crypto.subtle.digest("SHA-256", new Uint8Array([1]));
 const quotaError = new QuotaExceededError("full", { quota: 1, requested: 2 });
 void started; void markEntry.detail; void measureEntry.duration; void filled; void uuid; void digestPromise;

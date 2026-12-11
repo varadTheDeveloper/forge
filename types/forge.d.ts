@@ -867,17 +867,18 @@ declare global {
   type ForgeIntegerArray = Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array |
     Int32Array | Uint32Array | BigInt64Array | BigUint64Array;
 
-  /** A key of the Web Cryptography API. Key operations arrive in Phase 10.6.1. */
+  /** A Web Crypto key. Raw and JWK HMAC keys are supported on Windows. */
   class CryptoKey {
     readonly type: "secret" | "private" | "public";
     readonly extractable: boolean;
     readonly algorithm: object;
-    readonly usages: string[];
+    readonly usages: readonly string[];
   }
 
   /**
    * The Web Cryptography API's SubtleCrypto (Phase 10.6): `digest` with
-   * SHA-1, SHA-256, SHA-384 and SHA-512. The other operations reject with a
+   * SHA-1, SHA-256, SHA-384 and SHA-512, plus HMAC generation, raw/JWK import, export, sign
+   * and verify on Windows. The remaining operations reject with a
    * NotSupportedError until Phase 10.6.1 and 10.6.2.
    */
   class SubtleCrypto {
@@ -893,6 +894,10 @@ declare global {
     deriveBits(algorithm: string | object, baseKey: CryptoKey, length?: number | null): Promise<ArrayBuffer>;
     importKey(format: string, keyData: ForgeBufferSource | object, algorithm: string | object,
               extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
+    exportKey(format: "jwk", key: CryptoKey): Promise<{
+      kty: "oct"; alg: string; k: string; ext: boolean; key_ops: string[];
+    }>;
+    exportKey(format: "raw", key: CryptoKey): Promise<ArrayBuffer>;
     exportKey(format: string, key: CryptoKey): Promise<ArrayBuffer | object>;
     wrapKey(format: string, key: CryptoKey, wrappingKey: CryptoKey,
             wrapAlgorithm: string | object): Promise<ArrayBuffer>;

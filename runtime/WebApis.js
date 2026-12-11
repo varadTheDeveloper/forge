@@ -90,8 +90,12 @@
   // Phase 10.6
   const PromiseCtor = Promise;
   const Uint8ArrayCtor = Uint8Array;
-  const StringFromCharCode = String.fromCharCode;
-  const StringPrototypeCharCodeAt = uncurryThis(String.prototype.charCodeAt);
+  const bufferLength = uncurryThis(ObjectGetOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get);
+  const MathCeil = Math.ceil;
+  const Uint8ArrayFromBase64 = Uint8Array.fromBase64;
+  const Uint8ArrayToBase64 = uncurryThis(Uint8Array.prototype.toBase64);
+  const typedArrayBuffer = uncurryThis(ObjectGetOwnPropertyDescriptor(
+    ObjectGetPrototypeOf(Uint8Array.prototype), 'buffer').get);
 
   const {
     makeError,
@@ -120,6 +124,9 @@
     timeOrigin: nativeTimeOrigin,
     getRandomValues: nativeGetRandomValues,
     digest: nativeDigest,
+    copyKey,
+    generateKeyBytes,
+    hmac: nativeHmac,
   } = natives;
 
   // makeError kinds. The stack of an error made by makeError starts at the
@@ -5485,9 +5492,164 @@
 
   defineInterface(CryptoKey, 'CryptoKey', undefined);
 
-  // The key operations arrive in Phase 10.6.1 and 10.6.2: until then they
-  // reject with a NotSupportedError (as an unsupported algorithm does),
-  // after the WebIDL argument count check.
+  const digestNames = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
+
+  function requireHmac(algorithm) {
+    const value = isObject(algorithm) ? algorithm.name : algorithm;
+    if (value === undefined) {
+      throw typeError('HMAC requires an algorithm name.');
+    }
+    const name = `${value}`;
+    if (name.length !== 4 || StringPrototypeToLowerCase(name) !== 'hmac') {
+      throw new DOMException('Unsupported algorithm.', 'NotSupportedError');
+    }
+  }
+
+  const hmacJwkNames = ['HS1', 'HS256', 'HS384', 'HS512'];
+  const base64UrlOptions = { __proto__: null, alphabet: 'base64url', omitPadding: true };
+
+  function readHmacJwk(jwk) {
+    if (!isObject(jwk) || isBufferSource(jwk)) {
+      throw typeError('Expected a JSON Web Key.');
+    }
+
+    const alg = jwk.alg;
+    const ext = jwk.ext;
+    const encoded = jwk.k;
+    const ops = jwk.key_ops;
+    const allowed = ObjectCreate(null);
+    if (ops !== undefined) {
+      if (!isObject(ops)) {
+        throw typeError('Expected iterable key_ops.');
+      }
+      for (const item of ops) {
+        const usage = `${item}`;
+        if (allowed[usage]) {
+          throw new DOMException('Duplicate key operation.', 'DataError');
+        }
+        allowed[usage] = true;
+      }
+    }
+    const kty = jwk.kty;
+    const use = jwk.use;
+    if (kty !== 'oct' || typeof encoded !== 'string' || encoded.length === 0 ||
+        (use !== undefined && use !== 'sig')) {
+      throw new DOMException('Invalid HMAC JSON Web Key.', 'DataError');
+    }
+
+    let decoded;
+    try {
+      decoded = Uint8ArrayFromBase64(encoded, base64UrlOptions);
+    } catch {
+      throw new DOMException('Invalid base64url key.', 'DataError');
+    }
+    // Reject padding, ignored whitespace and noncanonical trailing bits.
+    if (Uint8ArrayToBase64(decoded, base64UrlOptions) !== encoded) {
+      throw new DOMException('Invalid base64url key.', 'DataError');
+    }
+    return { __proto__: null, bytes: typedArrayBuffer(decoded), alg, ext,
+             allowed: ops === undefined ? undefined : allowed };
+  }
+
+  function hmacUsages(sign, verify) {
+    return sign && verify ? ['sign', 'verify'] : [sign ? 'sign' : 'verify'];
+  }
+
+  function makeHmacKey(algorithm, extractable, usages, data, jwk) {
+    if (!isObject(usages)) {
+      throw typeError('Expected an iterable of key usages.');
+    }
+    let sign = false;
+    let verify = false;
+    let invalidUsage = false;
+    for (const item of usages) {
+      const usage = `${item}`;
+      if (usage === 'sign') {
+        sign = true;
+      } else if (usage === 'verify') {
+        verify = true;
+      } else if (usage === 'encrypt' || usage === 'decrypt' || usage === 'deriveKey' ||
+                 usage === 'deriveBits' || usage === 'wrapKey' || usage === 'unwrapKey') {
+        invalidUsage = true;
+      } else {
+        throw typeError('Invalid key usage.');
+      }
+    }
+
+    const generating = data === undefined && jwk === undefined;
+    let bytes = null;
+    if (!generating) {
+      bytes = jwk === undefined ? copyKey(data) : jwk.bytes;
+    }
+    requireHmac(algorithm);
+    const hashValue = isObject(algorithm) ? algorithm.hash : undefined;
+    if (hashValue === undefined) {
+      throw typeError('HMAC requires a hash.');
+    }
+    const requested = algorithm.length;
+    const hash = normalizeDigestAlgorithm(hashValue);
+    // The default generated key length is the SHA compression block size.
+    const bits = generating ? (hash < 2 ? 512 : 1024) : bufferLength(bytes) * 8;
+    const length = requested === undefined ? bits : MathTrunc(+requested);
+    if (!(length >= 0 && length <= 0xFFFFFFFF)) {
+      throw typeError('Invalid HMAC key length.');
+    }
+    if (invalidUsage || (!sign && !verify)) {
+      throw new DOMException('Expected sign or verify usage.', 'SyntaxError');
+    }
+    if (jwk !== undefined) {
+      const allowed = jwk.allowed;
+      if ((jwk.alg !== undefined && jwk.alg !== hmacJwkNames[hash]) ||
+          (jwk.ext !== undefined && !jwk.ext && extractable) ||
+          (allowed !== undefined && ((sign && !allowed.sign) || (verify && !allowed.verify)))) {
+        throw new DOMException('Incompatible HMAC key parameters.', 'DataError');
+      }
+    }
+    if (generating) {
+      if (length === 0) {
+        throw new DOMException('HMAC keys must be nonempty.', 'OperationError');
+      }
+      bytes = generateKeyBytes(MathCeil(length / 8));
+      if (bytes === null) {
+        throw new DOMException('Key generation failed.', 'OperationError');
+      }
+    } else if (bits === 0 || length > bits || length <= bits - 8) {
+      throw new DOMException('Invalid raw HMAC key length.', 'DataError');
+    }
+
+    if (length % 8 !== 0) {
+      const view = new Uint8ArrayCtor(bytes);
+      view[MathTrunc(length / 8)] &= 0xFF << (8 - length % 8);
+    }
+
+    const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
+    WeakMapSet(cryptoKeys, key, {
+      __proto__: null, bytes, hash, sign, verify, type: 'secret', extractable: !!extractable,
+      algorithm: { name: 'HMAC', hash: { name: digestNames[hash] }, length },
+      usages: ObjectFreeze(hmacUsages(sign, verify)),
+    });
+    return key;
+  }
+
+  function hmacOperation(operation, algorithm, key, data, signature) {
+    const record = WeakMapGet(cryptoKeys, key);
+    if (record === undefined || !isBufferSource(data) ||
+        (operation === 'verify' && !isBufferSource(signature))) {
+      throw typeError('Expected an HMAC key and buffer sources.');
+    }
+    requireHmac(algorithm);
+    if (!record[operation]) {
+      throw new DOMException('Key usage disallows this operation.', 'InvalidAccessError');
+    }
+    const result = operation === 'sign'
+      ? nativeHmac(record.hash, record.bytes, data)
+      : nativeHmac(record.hash, record.bytes, data, signature);
+    if (result === null) {
+      throw new DOMException('HMAC failed.', 'OperationError');
+    }
+    return result;
+  }
+
   function notYetSupported(operation, count, required) {
     return settleInTask(() => {
       requireArguments(count, required, `SubtleCrypto.${operation}`);
@@ -5547,18 +5709,33 @@
     }
 
     sign(algorithm, key, data) {
-      return this === subtleObject ? notYetSupported('sign', arguments.length, 3)
-        : subtleNotBranded('sign', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('sign', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 3, 'SubtleCrypto.sign');
+        return hmacOperation('sign', algorithm, key, data);
+      });
     }
 
     verify(algorithm, key, signature, data) {
-      return this === subtleObject ? notYetSupported('verify', arguments.length, 4)
-        : subtleNotBranded('verify', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('verify', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 4, 'SubtleCrypto.verify');
+        return hmacOperation('verify', algorithm, key, data, signature);
+      });
     }
 
     generateKey(algorithm, extractable, keyUsages) {
-      return this === subtleObject ? notYetSupported('generateKey', arguments.length, 3)
-        : subtleNotBranded('generateKey', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('generateKey', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 3, 'SubtleCrypto.generateKey');
+        return makeHmacKey(algorithm, extractable, keyUsages);
+      });
     }
 
     deriveKey(algorithm, baseKey, derivedKeyType, extractable, keyUsages) {
@@ -5572,13 +5749,51 @@
     }
 
     importKey(format, keyData, algorithm, extractable, keyUsages) {
-      return this === subtleObject ? notYetSupported('importKey', arguments.length, 5)
-        : subtleNotBranded('importKey', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('importKey', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 5, 'SubtleCrypto.importKey');
+        const encoding = `${format}`;
+        if (encoding === 'jwk') {
+          return makeHmacKey(algorithm, extractable, keyUsages, undefined, readHmacJwk(keyData));
+        }
+        if (encoding !== 'raw') {
+          throw new DOMException('Unsupported key format.', 'NotSupportedError');
+        }
+        if (!isBufferSource(keyData)) {
+          throw typeError('Expected raw key bytes.');
+        }
+        return makeHmacKey(algorithm, extractable, keyUsages, keyData);
+      });
     }
 
     exportKey(format, key) {
-      return this === subtleObject ? notYetSupported('exportKey', arguments.length, 2)
-        : subtleNotBranded('exportKey', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('exportKey', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 2, 'SubtleCrypto.exportKey');
+        const encoding = `${format}`;
+        const record = WeakMapGet(cryptoKeys, key);
+        if (record === undefined) {
+          throw typeError('Expected a CryptoKey.');
+        }
+        if (!record.extractable) {
+          throw new DOMException('Key is not extractable.', 'InvalidAccessError');
+        }
+        if (encoding === 'jwk') {
+          return {
+            kty: 'oct', alg: hmacJwkNames[record.hash], ext: true,
+            key_ops: hmacUsages(record.sign, record.verify),
+            k: Uint8ArrayToBase64(new Uint8ArrayCtor(record.bytes), base64UrlOptions),
+          };
+        }
+        if (encoding !== 'raw') {
+          throw new DOMException('Unsupported key format.', 'NotSupportedError');
+        }
+        return copyKey(record.bytes);
+      });
     }
 
     wrapKey(format, key, wrappingKey, wrapAlgorithm) {

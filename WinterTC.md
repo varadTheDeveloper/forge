@@ -46,7 +46,7 @@ counted `atob()` and `btoa()` as one entry; they are two.)
 | `navigator.userAgent` | ✅ Yes | Phase 10.2: `"Forge"` |
 | `onerror`, `onunhandledrejection`, `onrejectionhandled` | ✅ Yes | Phase 10.2, with the `error`, `unhandledrejection` and `rejectionhandled` events on the global object (an `EventTarget`). An uncaught error or unhandled rejection ends the program with exit code 1 only if no listener cancels its event. |
 | `performance` | ✅ Yes | Phase 10.6: High Resolution Time (`now()` in 0.1 ms steps, `timeOrigin`), User Timing Level 3 (marks, measures, `detail`), `PerformanceObserver`. WPT: every `hr-time/` and `user-timing/` subtest that needs no document or worker ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
-| `crypto` | 🟡 Partial | Phase 10.6, on Windows CNG: `getRandomValues`, `randomUUID`, `subtle.digest` (SHA-1, SHA-256, SHA-384, SHA-512). The key operations of `subtle` reject with `NotSupportedError` until Phases 10.6.1 and 10.6.2 |
+| `crypto` | 🟡 Partial | Phase 10.6, on Windows CNG: `getRandomValues`, `randomUUID`, `subtle.digest` (SHA-1, SHA-256, SHA-384, SHA-512). Phase 10.6.1 adds HMAC generation, raw and JWK import/export, signing and verification |
 | `fetch()` | ❌ No | Phase 11 |
 
 The three `on…` properties, and `atob()` and `btoa()`, are listed
@@ -73,7 +73,7 @@ count 25 entries.
 | XHR | `FormData` | ❌ No (Phase 10) |
 | Streams | `ReadableStream` and its readers, controllers and BYOB request, `WritableStream` and its writer and controller, `TransformStream` and its controller, `ByteLengthQueuingStrategy`, `CountQueuingStrategy` (13 in all) | ❌ No (Phase 10) |
 | Compression | `CompressionStream`, `DecompressionStream` | ❌ No (Phase 10) |
-| Web Crypto | `Crypto`, `CryptoKey`, `SubtleCrypto` | 🟡 Partial (Phase 10.6): `Crypto` in full; `SubtleCrypto.digest`; the other `SubtleCrypto` operations reject with `NotSupportedError`, and no `CryptoKey` can be made yet (Phases 10.6.1 and 10.6.2). WPT: `getRandomValues.any.js`, `randomUUID.https.any.js` and every digest vector of `digest/` ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
+| Web Crypto | `Crypto`, `CryptoKey`, `SubtleCrypto` | 🟡 Partial (Phase 10.6): `Crypto` in full; `SubtleCrypto.digest`; HMAC keys using SHA-1, SHA-256, SHA-384 or SHA-512 on Windows (Phase 10.6.1). AES, key derivation, wrapping and asymmetric algorithms remain pending. WPT: `getRandomValues.any.js`, `randomUUID.https.any.js` and every digest vector of `digest/` ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
 | High Resolution Time | `Performance` | ✅ Yes (Phase 10.6), with `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver` and `PerformanceObserverEntryList` (Performance Timeline, User Timing) |
 | WebIDL | `QuotaExceededError` | ✅ Yes (Phase 10.6) |
 | Fetch | `Headers`, `Request`, `Response` | ❌ No (Phase 11) |

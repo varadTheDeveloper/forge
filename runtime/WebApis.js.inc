@@ -95,8 +95,12 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
   // Phase 10.6
   const PromiseCtor = Promise;
   const Uint8ArrayCtor = Uint8Array;
-  const StringFromCharCode = String.fromCharCode;
-  const StringPrototypeCharCodeAt = uncurryThis(String.prototype.charCodeAt);
+  const bufferLength = uncurryThis(ObjectGetOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get);
+  const MathCeil = Math.ceil;
+  const Uint8ArrayFromBase64 = Uint8Array.fromBase64;
+  const Uint8ArrayToBase64 = uncurryThis(Uint8Array.prototype.toBase64);
+  const typedArrayBuffer = uncurryThis(ObjectGetOwnPropertyDescriptor(
+    ObjectGetPrototypeOf(Uint8Array.prototype), 'buffer').get);
 
   const {
     makeError,
@@ -125,6 +129,9 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
     timeOrigin: nativeTimeOrigin,
     getRandomValues: nativeGetRandomValues,
     digest: nativeDigest,
+    copyKey,
+    generateKeyBytes,
+    hmac: nativeHmac,
   } = natives;
 
   // makeError kinds. The stack of an error made by makeError starts at the
@@ -190,7 +197,8 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
   // Interface objects: members enumerable (WebIDL), a @@toStringTag, the
   // constants, the global property (writable, configurable, not
   // enumerable). `exposed` false: no global property (Navigator).
-  function defineInterface(ctor, name, constants, exposed = true) {
+)FORGEJS",
+R"FORGEJS(  function defineInterface(ctor, name, constants, exposed = true) {
     const proto = ctor.prototype;
     const keys = ObjectGetOwnPropertyNames(proto);
 
@@ -202,8 +210,7 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
       }
 
       const desc = ObjectGetOwnPropertyDescriptor(proto, key);
-)FORGEJS",
-R"FORGEJS(      desc.enumerable = true;
+      desc.enumerable = true;
       ObjectDefineProperty(proto, key, desc);
       members[`${name}.${key}`] = desc.get !== undefined ? desc.get : desc.value;
 
@@ -400,7 +407,8 @@ R"FORGEJS(      desc.enumerable = true;
 
         if (quotaValue !== undefined) {
           quota = toDouble(quotaValue, "QuotaExceededError constructor: 'quota'");
-        }
+)FORGEJS",
+R"FORGEJS(        }
 
         const requestedValue = dictionary.requested;
 
@@ -410,8 +418,7 @@ R"FORGEJS(      desc.enumerable = true;
       }
 
       if ((quota !== null && quota < 0) || (requested !== null && requested < 0)) {
-)FORGEJS",
-R"FORGEJS(        throw rangeError('QuotaExceededError constructor: quota and requested cannot be negative.');
+        throw rangeError('QuotaExceededError constructor: quota and requested cannot be negative.');
       }
 
       if (quota !== null && requested !== null && requested < quota) {
@@ -640,15 +647,15 @@ R"FORGEJS(        throw rangeError('QuotaExceededError constructor: quota and re
   const kAtTarget = 2;
   const eventPhases = ['NONE', 'CAPTURING_PHASE', 'AT_TARGET', 'BUBBLING_PHASE'];
 
-  // An event's internal record (never exposed), or undefined if `value` is
+)FORGEJS",
+R"FORGEJS(  // An event's internal record (never exposed), or undefined if `value` is
   // not an Event. Set by Event's static block.
   let eventStateOf;
   // An ErrorEvent's [message, filename, lineno, colno, error], or
   // undefined. Set by ErrorEvent's static block.
   let errorEventFields;
   // An AbortSignal's internal record, or undefined if `value` is not an
-)FORGEJS",
-R"FORGEJS(  // AbortSignal of this realm. Set by AbortSignal's static block (10.3).
+  // AbortSignal of this realm. Set by AbortSignal's static block (10.3).
   let signalStateOf;
 
   function setCanceled(state) {
@@ -895,7 +902,8 @@ R"FORGEJS(  // AbortSignal of this realm. Set by AbortSignal's static block (10.
         return notBranded('CustomEvent', 'initCustomEvent', this, arguments);
       }
 
-      requireArguments(arguments.length, 1, 'CustomEvent.initCustomEvent');
+)FORGEJS",
+R"FORGEJS(      requireArguments(arguments.length, 1, 'CustomEvent.initCustomEvent');
       type = `${type}`;
       bubbles = !!bubbles;
       cancelable = !!cancelable;
@@ -908,8 +916,7 @@ R"FORGEJS(  // AbortSignal of this realm. Set by AbortSignal's static block (10.
     }
   }
 
-)FORGEJS",
-R"FORGEJS(  defineInterface(CustomEvent, 'CustomEvent', undefined);
+  defineInterface(CustomEvent, 'CustomEvent', undefined);
 
   class ErrorEvent extends Event {
     #message;
@@ -1158,7 +1165,8 @@ R"FORGEJS(  defineInterface(CustomEvent, 'CustomEvent', undefined);
   // the dispatch goes on.
   function callListener(callback, thisValue, event) {
     try {
-      if (typeof callback === 'function') {
+)FORGEJS",
+R"FORGEJS(      if (typeof callback === 'function') {
         ReflectApply(callback, thisValue, [event]);
       } else {
         const handleEvent = callback.handleEvent;
@@ -1167,8 +1175,7 @@ R"FORGEJS(  defineInterface(CustomEvent, 'CustomEvent', undefined);
           throw typeError("The event listener's handleEvent is not a function.");
         }
 
-)FORGEJS",
-R"FORGEJS(        ReflectApply(handleEvent, callback, [event]);
+        ReflectApply(handleEvent, callback, [event]);
       }
     } catch (error) {
       reportException(error, 0);
@@ -1400,15 +1407,15 @@ R"FORGEJS(        ReflectApply(handleEvent, callback, [event]);
         removeListener(target, map, listener);
       }
 
-      return;
+)FORGEJS",
+R"FORGEJS(      return;
     }
 
     if (handler.listener === undefined) {
       const special = type === 'error' && target === global;
       handler.listener = addListener(target, map, type,
                                      (event) => runEventHandler(handler, special, event),
-)FORGEJS",
-R"FORGEJS(                                     handlerOptions);
+                                     handlerOptions);
     }
   }
 
@@ -1645,7 +1652,8 @@ R"FORGEJS(                                     handlerOptions);
       const kept = newList();
 
       for (let i = 0; i < dependents.length; i++) {
-        const target = linkTarget(dependents[i]);
+)FORGEJS",
+R"FORGEJS(        const target = linkTarget(dependents[i]);
 
         if (target !== undefined && !target.aborted) {
           listAppend(kept, dependents[i]);
@@ -1654,8 +1662,7 @@ R"FORGEJS(                                     handlerOptions);
 
       dependents = kept;
       source.dependents = kept;
-)FORGEJS",
-R"FORGEJS(      source.dependentsPruneAt = kept.length * 2 > 32 ? kept.length * 2 : 32;
+      source.dependentsPruneAt = kept.length * 2 > 32 ? kept.length * 2 : 32;
     }
 
     listAppend(dependents, link);
@@ -1917,7 +1924,8 @@ R"FORGEJS(      source.dependentsPruneAt = kept.length * 2 > 32 ? kept.length * 
       return state !== undefined ? state.reason : notBranded('AbortSignal', 'reason', this, arguments);
     }
 
-    throwIfAborted() {
+)FORGEJS",
+R"FORGEJS(    throwIfAborted() {
       const state = signalStateOf(this);
 
       if (state === undefined) {
@@ -1925,8 +1933,7 @@ R"FORGEJS(      source.dependentsPruneAt = kept.length * 2 > 32 ? kept.length * 
       }
 
       if (state.aborted) {
-)FORGEJS",
-R"FORGEJS(        throw state.reason;
+        throw state.reason;
       }
     }
 
@@ -2183,15 +2190,15 @@ R"FORGEJS(        throw state.reason;
     constructor(type, eventInitDict = undefined) {
       requireArguments(arguments.length, 1, 'MessageEvent constructor');
       super(type, eventInitDict);
-      const init = toDictionary(eventInitDict, 'MessageEvent constructor');
+)FORGEJS",
+R"FORGEJS(      const init = toDictionary(eventInitDict, 'MessageEvent constructor');
       let data = null;
       let lastEventId = '';
       let origin = '';
       let ports = emptyPorts;
       let source = null;
 
-)FORGEJS",
-R"FORGEJS(      // MessageEventInit's own members, in lexicographic order.
+      // MessageEventInit's own members, in lexicographic order.
       if (init !== undefined) {
         const dataValue = init.data;
         data = dataValue === undefined ? null : dataValue;
@@ -2439,15 +2446,15 @@ R"FORGEJS(      // MessageEventInit's own members, in lexicographic order.
   }
 
   // postMessage's second argument: sequence<object> transfer, or
-  // StructuredSerializeOptions (WebIDL overload resolution: an object with
+)FORGEJS",
+R"FORGEJS(  // StructuredSerializeOptions (WebIDL overload resolution: an object with
   // a Symbol.iterator method is a sequence).
   function transferFromArgument(value, where) {
     if (value === undefined || value === null) {
       return newList();
     }
 
-)FORGEJS",
-R"FORGEJS(    if (isObject(value)) {
+    if (isObject(value)) {
       const method = iteratorMethodOf(value, where);
 
       if (method !== undefined) {
@@ -2692,7 +2699,8 @@ R"FORGEJS(    if (isObject(value)) {
       const parts = parseUrlArguments(url, base, arguments.length, 'URL constructor');
       const self = platformObject(new.target, URL.prototype);
 
-      if (parts === null) {
+)FORGEJS",
+R"FORGEJS(      if (parts === null) {
         throw typeError('URL constructor: the string is not a valid URL.');
       }
 
@@ -2700,8 +2708,7 @@ R"FORGEJS(    if (isObject(value)) {
     }
 
     static parse(url, base = undefined) {
-)FORGEJS",
-R"FORGEJS(      const parts = parseUrlArguments(url, base, arguments.length, 'URL.parse');
+      const parts = parseUrlArguments(url, base, arguments.length, 'URL.parse');
       return parts === null ? null : initUrl(createPlatformObject(URL.prototype, kPlatformObject), parts);
     }
 
@@ -2942,14 +2949,14 @@ R"FORGEJS(      const parts = parseUrlArguments(url, base, arguments.length, 'UR
 
     // record<USVString, USVString>: enumerable own keys in order; a later
     // key that converts to the same string replaces the earlier value.
-    const keys = ReflectOwnKeys(init);
+)FORGEJS",
+R"FORGEJS(    const keys = ReflectOwnKeys(init);
     const list = newList();
     const positions = new MapCtor();
 
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
-)FORGEJS",
-R"FORGEJS(      const desc = ReflectGetOwnPropertyDescriptor(init, key);
+      const desc = ReflectGetOwnPropertyDescriptor(init, key);
 
       if (desc === undefined || !desc.enumerable) {
         continue;
@@ -3226,12 +3233,12 @@ R"FORGEJS(      const desc = ReflectGetOwnPropertyDescriptor(init, key);
 
   ObjectDefineProperty(URLSearchParamsIteratorPrototype, 'next', {
     value: {
-      next() {
+)FORGEJS",
+R"FORGEJS(      next() {
         const state = WeakMapGet(iteratorStates, this);
 
         if (state === undefined) {
-)FORGEJS",
-R"FORGEJS(          throw typeError("'next' called on an object that is not a URLSearchParams iterator.");
+          throw typeError("'next' called on an object that is not a URLSearchParams iterator.");
         }
 
         const list = WeakMapGet(searchParamsRecords, state.target).list;
@@ -3493,11 +3500,11 @@ R"FORGEJS(          throw typeError("'next' called on an object that is not a UR
               break;
             }
 
-            if (StringPrototypeCodePointAt(input, position + 1) !== 0x3F) {
+)FORGEJS",
+R"FORGEJS(            if (StringPrototypeCodePointAt(input, position + 1) !== 0x3F) {
               error(regexpStart, index);
               failed = true;
-)FORGEJS",
-R"FORGEJS(              break;
+              break;
             }
           }
 
@@ -3792,12 +3799,12 @@ R"FORGEJS(              break;
       listAppend(names, part.name);
       const regexpValue = part.type === kPartSegmentWildcard ? segmentWildcard
                         : part.type === kPartFullWildcard ? kFullWildcardRegexp : part.value;
-      const modifier = modifierString(part.modifier);
+)FORGEJS",
+R"FORGEJS(      const modifier = modifierString(part.modifier);
 
       if (part.prefix === '' && part.suffix === '') {
         result += part.modifier === kModifierNone || part.modifier === kModifierOptional
-)FORGEJS",
-R"FORGEJS(          ? `(${regexpValue})${modifier}` : `((?:${regexpValue})${modifier})`;
+          ? `(${regexpValue})${modifier}` : `((?:${regexpValue})${modifier})`;
         continue;
       }
 
@@ -4019,10 +4026,10 @@ R"FORGEJS(          ? `(${regexpValue})${modifier}` : `((?:${regexpValue})${modi
           result.pathname = protocolMatchesSpecial ? '/' : '';
         }
 
-        if ((state === kStateProtocol || state === kStateAuthority || state === kStateUsername ||
-             state === kStatePassword || state === kStateHostname || state === kStatePort ||
 )FORGEJS",
-R"FORGEJS(             state === kStatePathname) && newState === kStateHash && !has('search')) {
+R"FORGEJS(        if ((state === kStateProtocol || state === kStateAuthority || state === kStateUsername ||
+             state === kStatePassword || state === kStateHostname || state === kStatePort ||
+             state === kStatePathname) && newState === kStateHash && !has('search')) {
           result.search = '';
         }
       }
@@ -4284,7 +4291,8 @@ R"FORGEJS(             state === kStatePathname) && newState === kStateHash && !
       }
 
       if (!has('protocol') && !has('hostname') && !has('port') && !has('pathname') && !has('search') &&
-          !has('hash')) {
+)FORGEJS",
+R"FORGEJS(          !has('hash')) {
         result.hash = processBaseUrlString(StringPrototypeSlice(baseUrl[kHash], 1), type);
       }
     }
@@ -4292,8 +4300,7 @@ R"FORGEJS(             state === kStatePathname) && newState === kStateHash && !
     if (has('protocol')) {
       let value = init.protocol;
 
-)FORGEJS",
-R"FORGEJS(      if (value !== '' && value[value.length - 1] === ':') {
+      if (value !== '' && value[value.length - 1] === ':') {
         value = StringPrototypeSlice(value, 0, value.length - 1);
       }
 
@@ -4505,7 +4512,8 @@ R"FORGEJS(      if (value !== '' && value[value.length - 1] === ':') {
     for (let i = 0; i < kComponentNames.length; i++) {
       const name = kComponentNames[i];
       const value = values[name] === undefined ? '' : values[name];
-      const match = RegExpPrototypeExec(components[name].regexp, value);
+)FORGEJS",
+R"FORGEJS(      const match = RegExpPrototypeExec(components[name].regexp, value);
 
       if (match === null) {
         return null;
@@ -4514,8 +4522,7 @@ R"FORGEJS(      if (value !== '' && value[value.length - 1] === ':') {
       matches[name] = { __proto__: null, input: value, match };
     }
 
-)FORGEJS",
-R"FORGEJS(    return { __proto__: null, inputs, matches };
+    return { __proto__: null, inputs, matches };
   }
 
   // The URLPatternInit dictionary of an input, as exec() returns it.
@@ -4740,7 +4747,8 @@ R"FORGEJS(    return { __proto__: null, inputs, matches };
       defineData(json, 'entryType', r.entryType);
       defineData(json, 'startTime', r.startTime);
       defineData(json, 'duration', r.duration);
-      return json;
+)FORGEJS",
+R"FORGEJS(      return json;
     }
   }
 
@@ -4748,8 +4756,7 @@ R"FORGEJS(    return { __proto__: null, inputs, matches };
 
   // `detail`: a structured clone of the value given (null if none).
   function cloneDetail(value, where) {
-)FORGEJS",
-R"FORGEJS(    if (value === undefined || value === null) {
+    if (value === undefined || value === null) {
       return null;
     }
 
@@ -4994,7 +5001,8 @@ R"FORGEJS(    if (value === undefined || value === null) {
 
   function listIncludes(list, value) {
     for (let i = 0; i < list.length; i++) {
-      if (list[i] === value) {
+)FORGEJS",
+R"FORGEJS(      if (list[i] === value) {
         return true;
       }
     }
@@ -5005,8 +5013,7 @@ R"FORGEJS(    if (value === undefined || value === null) {
   // WebIDL sequence<DOMString>.
   function toStringSequence(value, where) {
     if (!isObject(value)) {
-)FORGEJS",
-R"FORGEJS(      throw typeError(`${where} is not a sequence.`);
+      throw typeError(`${where} is not a sequence.`);
     }
 
     const method = value[SymbolIterator];
@@ -5253,14 +5260,14 @@ R"FORGEJS(      throw typeError(`${where} is not a sequence.`);
         return notBranded('Performance', 'toJSON', this, arguments);
       }
 
-      const json = {};
+)FORGEJS",
+R"FORGEJS(      const json = {};
       defineData(json, 'timeOrigin', nativeTimeOrigin());
       return json;
     }
 
     getEntries() {
-)FORGEJS",
-R"FORGEJS(      return this === performanceObject ? filterEntries(userTimingBuffer, undefined, undefined)
+      return this === performanceObject ? filterEntries(userTimingBuffer, undefined, undefined)
         : notBranded('Performance', 'getEntries', this, arguments);
     }
 
@@ -5463,10 +5470,10 @@ R"FORGEJS(      return this === performanceObject ? filterEntries(userTimingBuff
   }
 
   // A promise of this realm, resolved or rejected in a task of its own, as
-  // the Web Cryptography API resolves its promises.
-  function settleInTask(work) {
 )FORGEJS",
-R"FORGEJS(    return new PromiseCtor((resolve, reject) => {
+R"FORGEJS(  // the Web Cryptography API resolves its promises.
+  function settleInTask(work) {
+    return new PromiseCtor((resolve, reject) => {
       let outcome;
       let failed = false;
 
@@ -5512,9 +5519,164 @@ R"FORGEJS(    return new PromiseCtor((resolve, reject) => {
 
   defineInterface(CryptoKey, 'CryptoKey', undefined);
 
-  // The key operations arrive in Phase 10.6.1 and 10.6.2: until then they
-  // reject with a NotSupportedError (as an unsupported algorithm does),
-  // after the WebIDL argument count check.
+  const digestNames = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
+
+  function requireHmac(algorithm) {
+    const value = isObject(algorithm) ? algorithm.name : algorithm;
+    if (value === undefined) {
+      throw typeError('HMAC requires an algorithm name.');
+    }
+    const name = `${value}`;
+    if (name.length !== 4 || StringPrototypeToLowerCase(name) !== 'hmac') {
+      throw new DOMException('Unsupported algorithm.', 'NotSupportedError');
+    }
+  }
+
+  const hmacJwkNames = ['HS1', 'HS256', 'HS384', 'HS512'];
+  const base64UrlOptions = { __proto__: null, alphabet: 'base64url', omitPadding: true };
+
+  function readHmacJwk(jwk) {
+    if (!isObject(jwk) || isBufferSource(jwk)) {
+      throw typeError('Expected a JSON Web Key.');
+    }
+
+    const alg = jwk.alg;
+    const ext = jwk.ext;
+    const encoded = jwk.k;
+    const ops = jwk.key_ops;
+    const allowed = ObjectCreate(null);
+    if (ops !== undefined) {
+      if (!isObject(ops)) {
+        throw typeError('Expected iterable key_ops.');
+      }
+      for (const item of ops) {
+        const usage = `${item}`;
+        if (allowed[usage]) {
+          throw new DOMException('Duplicate key operation.', 'DataError');
+        }
+        allowed[usage] = true;
+      }
+    }
+    const kty = jwk.kty;
+    const use = jwk.use;
+    if (kty !== 'oct' || typeof encoded !== 'string' || encoded.length === 0 ||
+        (use !== undefined && use !== 'sig')) {
+      throw new DOMException('Invalid HMAC JSON Web Key.', 'DataError');
+    }
+
+    let decoded;
+    try {
+      decoded = Uint8ArrayFromBase64(encoded, base64UrlOptions);
+    } catch {
+      throw new DOMException('Invalid base64url key.', 'DataError');
+    }
+    // Reject padding, ignored whitespace and noncanonical trailing bits.
+    if (Uint8ArrayToBase64(decoded, base64UrlOptions) !== encoded) {
+      throw new DOMException('Invalid base64url key.', 'DataError');
+    }
+    return { __proto__: null, bytes: typedArrayBuffer(decoded), alg, ext,
+             allowed: ops === undefined ? undefined : allowed };
+  }
+
+  function hmacUsages(sign, verify) {
+    return sign && verify ? ['sign', 'verify'] : [sign ? 'sign' : 'verify'];
+  }
+
+  function makeHmacKey(algorithm, extractable, usages, data, jwk) {
+    if (!isObject(usages)) {
+      throw typeError('Expected an iterable of key usages.');
+    }
+    let sign = false;
+    let verify = false;
+    let invalidUsage = false;
+    for (const item of usages) {
+      const usage = `${item}`;
+      if (usage === 'sign') {
+        sign = true;
+      } else if (usage === 'verify') {
+        verify = true;
+      } else if (usage === 'encrypt' || usage === 'decrypt' || usage === 'deriveKey' ||
+                 usage === 'deriveBits' || usage === 'wrapKey' || usage === 'unwrapKey') {
+        invalidUsage = true;
+      } else {
+        throw typeError('Invalid key usage.');
+      }
+    }
+
+    const generating = data === undefined && jwk === undefined;
+    let bytes = null;
+    if (!generating) {
+      bytes = jwk === undefined ? copyKey(data) : jwk.bytes;
+    }
+    requireHmac(algorithm);
+    const hashValue = isObject(algorithm) ? algorithm.hash : undefined;
+    if (hashValue === undefined) {
+      throw typeError('HMAC requires a hash.');
+    }
+    const requested = algorithm.length;
+    const hash = normalizeDigestAlgorithm(hashValue);
+    // The default generated key length is the SHA compression block size.
+    const bits = generating ? (hash < 2 ? 512 : 1024) : bufferLength(bytes) * 8;
+    const length = requested === undefined ? bits : MathTrunc(+requested);
+    if (!(length >= 0 && length <= 0xFFFFFFFF)) {
+      throw typeError('Invalid HMAC key length.');
+    }
+    if (invalidUsage || (!sign && !verify)) {
+      throw new DOMException('Expected sign or verify usage.', 'SyntaxError');
+    }
+    if (jwk !== undefined) {
+      const allowed = jwk.allowed;
+      if ((jwk.alg !== undefined && jwk.alg !== hmacJwkNames[hash]) ||
+          (jwk.ext !== undefined && !jwk.ext && extractable) ||
+          (allowed !== undefined && ((sign && !allowed.sign) || (verify && !allowed.verify)))) {
+        throw new DOMException('Incompatible HMAC key parameters.', 'DataError');
+      }
+    }
+    if (generating) {
+      if (length === 0) {
+        throw new DOMException('HMAC keys must be nonempty.', 'OperationError');
+      }
+      bytes = generateKeyBytes(MathCeil(length / 8));
+      if (bytes === null) {
+        throw new DOMException('Key generation failed.', 'OperationError');
+      }
+    } else if (bits === 0 || length > bits || length <= bits - 8) {
+      throw new DOMException('Invalid raw HMAC key length.', 'DataError');
+    }
+
+    if (length % 8 !== 0) {
+      const view = new Uint8ArrayCtor(bytes);
+      view[MathTrunc(length / 8)] &= 0xFF << (8 - length % 8);
+    }
+
+    const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
+    WeakMapSet(cryptoKeys, key, {
+      __proto__: null, bytes, hash, sign, verify, type: 'secret', extractable: !!extractable,
+      algorithm: { name: 'HMAC', hash: { name: digestNames[hash] }, length },
+      usages: ObjectFreeze(hmacUsages(sign, verify)),
+    });
+    return key;
+  }
+
+  function hmacOperation(operation, algorithm, key, data, signature) {
+    const record = WeakMapGet(cryptoKeys, key);
+    if (record === undefined || !isBufferSource(data) ||
+        (operation === 'verify' && !isBufferSource(signature))) {
+      throw typeError('Expected an HMAC key and buffer sources.');
+    }
+    requireHmac(algorithm);
+    if (!record[operation]) {
+      throw new DOMException('Key usage disallows this operation.', 'InvalidAccessError');
+    }
+    const result = operation === 'sign'
+      ? nativeHmac(record.hash, record.bytes, data)
+      : nativeHmac(record.hash, record.bytes, data, signature);
+    if (result === null) {
+      throw new DOMException('HMAC failed.', 'OperationError');
+    }
+    return result;
+  }
+
   function notYetSupported(operation, count, required) {
     return settleInTask(() => {
       requireArguments(count, required, `SubtleCrypto.${operation}`);
@@ -5535,7 +5697,8 @@ R"FORGEJS(    return new PromiseCtor((resolve, reject) => {
 
   class SubtleCrypto {
     constructor() {
-      throw typeError('Illegal constructor.');
+)FORGEJS",
+R"FORGEJS(      throw typeError('Illegal constructor.');
     }
 
     digest(algorithm, data) {
@@ -5574,18 +5737,33 @@ R"FORGEJS(    return new PromiseCtor((resolve, reject) => {
     }
 
     sign(algorithm, key, data) {
-      return this === subtleObject ? notYetSupported('sign', arguments.length, 3)
-        : subtleNotBranded('sign', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('sign', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 3, 'SubtleCrypto.sign');
+        return hmacOperation('sign', algorithm, key, data);
+      });
     }
 
     verify(algorithm, key, signature, data) {
-      return this === subtleObject ? notYetSupported('verify', arguments.length, 4)
-        : subtleNotBranded('verify', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('verify', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 4, 'SubtleCrypto.verify');
+        return hmacOperation('verify', algorithm, key, data, signature);
+      });
     }
 
     generateKey(algorithm, extractable, keyUsages) {
-      return this === subtleObject ? notYetSupported('generateKey', arguments.length, 3)
-        : subtleNotBranded('generateKey', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('generateKey', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 3, 'SubtleCrypto.generateKey');
+        return makeHmacKey(algorithm, extractable, keyUsages);
+      });
     }
 
     deriveKey(algorithm, baseKey, derivedKeyType, extractable, keyUsages) {
@@ -5599,13 +5777,51 @@ R"FORGEJS(    return new PromiseCtor((resolve, reject) => {
     }
 
     importKey(format, keyData, algorithm, extractable, keyUsages) {
-      return this === subtleObject ? notYetSupported('importKey', arguments.length, 5)
-        : subtleNotBranded('importKey', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('importKey', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 5, 'SubtleCrypto.importKey');
+        const encoding = `${format}`;
+        if (encoding === 'jwk') {
+          return makeHmacKey(algorithm, extractable, keyUsages, undefined, readHmacJwk(keyData));
+        }
+        if (encoding !== 'raw') {
+          throw new DOMException('Unsupported key format.', 'NotSupportedError');
+        }
+        if (!isBufferSource(keyData)) {
+          throw typeError('Expected raw key bytes.');
+        }
+        return makeHmacKey(algorithm, extractable, keyUsages, keyData);
+      });
     }
 
     exportKey(format, key) {
-      return this === subtleObject ? notYetSupported('exportKey', arguments.length, 2)
-        : subtleNotBranded('exportKey', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('exportKey', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 2, 'SubtleCrypto.exportKey');
+        const encoding = `${format}`;
+        const record = WeakMapGet(cryptoKeys, key);
+        if (record === undefined) {
+          throw typeError('Expected a CryptoKey.');
+        }
+        if (!record.extractable) {
+          throw new DOMException('Key is not extractable.', 'InvalidAccessError');
+        }
+        if (encoding === 'jwk') {
+          return {
+            kty: 'oct', alg: hmacJwkNames[record.hash], ext: true,
+            key_ops: hmacUsages(record.sign, record.verify),
+            k: Uint8ArrayToBase64(new Uint8ArrayCtor(record.bytes), base64UrlOptions),
+          };
+        }
+        if (encoding !== 'raw') {
+          throw new DOMException('Unsupported key format.', 'NotSupportedError');
+        }
+        return copyKey(record.bytes);
+      });
     }
 
     wrapKey(format, key, wrappingKey, wrapAlgorithm) {
@@ -5707,15 +5923,15 @@ R"FORGEJS(    return new PromiseCtor((resolve, reject) => {
 
   for (let i = 0; i < performanceAttributeNames.length; i++) {
     const desc = ObjectGetOwnPropertyDescriptor(performanceAttributes, performanceAttributeNames[i]);
-)FORGEJS",
-R"FORGEJS(    ObjectDefineProperty(global, performanceAttributeNames[i], {
+    ObjectDefineProperty(global, performanceAttributeNames[i], {
       get: desc.get, set: desc.set, enumerable: true, configurable: true,
     });
   }
 
   // ------------------------------------------------------------------
   // Uncaught errors and rejections, called by C++ (WebApis.cpp) in the
-  // program's realm only: packages never see or cancel these events.
+)FORGEJS",
+R"FORGEJS(  // program's realm only: packages never see or cancel these events.
   // ------------------------------------------------------------------
 
   // `new ErrorEvent(...)` calls Event through `super()`, that is through

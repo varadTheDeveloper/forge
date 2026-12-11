@@ -4455,3 +4455,16 @@ gave these median times compared with 526a201 on the same machine.
 |---|---:|---:|
 | 64 bytes, 50,000 calls | 89.9 ms | 79.6 ms |
 | 4 KiB, 20,000 calls | 75.0 ms | 69.9 ms |
+
+## Phase 10.6.1: HMAC on Windows (2026-12-12)
+
+Added HMAC key generation, raw and JWK import/export, signing and
+verification with the four SHA algorithms. Each realm holds private
+key records. Public metadata changes cannot grant additional operations
+or change the hash. Cross-realm key transfer remains unsupported.
+
+Local checks on the pinned Windows engine passed the runtime self-test,
+53 runtime cases including the package HMAC round trip, 31 Web Crypto
+checks and 15 MSVC crypto checks. TypeScript and the WPT coverage record
+passed. A separate comparison with Node's createHmac matched 220 random
+cases across four hashes, eleven key sizes and five message sizes.

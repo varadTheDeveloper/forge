@@ -82,6 +82,26 @@ void TestRandom()
 }
 
 #if defined(_WIN32)
+void TestHmac()
+{
+    // RFC 4231 test cases 1 and 6 cover both sides of the SHA-256 block size.
+    u8 key[131];
+    u8 tag[kMaxDigestLength];
+    std::memset(key, 0x0b, 20);
+    const auto* message = reinterpret_cast<const u8*>("Hi There");
+    Check(Hmac(Hash::Sha256, key, 20, message, 8, tag) &&
+          Hex(tag, 32, "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"),
+          "HMAC-SHA-256, 20-byte key");
+
+    std::memset(key, 0xaa, sizeof key);
+    const char longCase[] = "Test Using Larger Than Block-Size Key - Hash Key First";
+    Check(Hmac(Hash::Sha256, key, sizeof key, reinterpret_cast<const u8*>(longCase), sizeof longCase - 1, tag) &&
+          Hex(tag, 32, "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"),
+          "HMAC-SHA-256, 131-byte key");
+    Check(!Hmac(Hash::Sha256, key, 0, message, 8, tag), "empty HMAC key is refused");
+    Check(!Hmac(Hash::Sha256, nullptr, 1, message, 8, tag), "missing HMAC key is refused");
+}
+
 void TestDigests()
 {
     struct Case
@@ -123,6 +143,7 @@ int main()
 
 #if defined(_WIN32)
     TestDigests();
+    TestHmac();
 #else
     u8 out[kMaxDigestLength];
     Check(!Digest(Hash::Sha256, nullptr, 0, out), "digests are not available outside Windows yet");
