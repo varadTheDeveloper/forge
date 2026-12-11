@@ -2077,20 +2077,24 @@ bool NativeHmac(JSContext* cx, unsigned argc, JS::Value* vp)
             return Misuse(cx, "hmac");
         }
 
+        // Tag length is public. Reject a mismatch before hashing the message.
+        if (argc == 4 && signatureLength != tagLength)
+        {
+            args.rval().setBoolean(false);
+            return true;
+        }
+
         ok = crypto::Hmac(hash, key, keyLength, data, length, tag);
         if (ok && argc == 4)
         {
-            // Tag length is public. Read every byte of an equal-length tag.
+            // Read every byte of an equal-length tag.
             volatile u8 difference = 0;
-            if (signatureLength == tagLength)
+            for (size_t i = 0; i < tagLength; ++i)
             {
-                for (size_t i = 0; i < tagLength; ++i)
-                {
-                    difference = static_cast<u8>(difference | (tag[i] ^ signature[i]));
-                }
+                difference = static_cast<u8>(difference | (tag[i] ^ signature[i]));
             }
 
-            args.rval().setBoolean(signatureLength == tagLength && difference == 0);
+            args.rval().setBoolean(difference == 0);
             return true;
         }
     }

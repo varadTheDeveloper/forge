@@ -668,6 +668,10 @@ promise_test("raw HMAC keys and known answers", async () => {
     assert_equals(Array.from(tag, b => b.toString(16).padStart(2, "0")).join(""), expected, hash);
     assert_true(await subtle.verify({ name: "hmac" }, key, tag, data));
     assert_false(await subtle.verify("HMAC", key, tag.subarray(1), data));
+    const longer = new Uint8Array(tag.length + 1);
+    longer.set(tag);
+    assert_false(await subtle.verify("HMAC", key, longer, data));
+    assert_true(await subtle.verify("HMAC", key, longer.subarray(0, tag.length), data));
     tag[0] ^= 1;
     assert_false(await subtle.verify("HMAC", key, tag, data));
   }
