@@ -8,12 +8,12 @@ Phase 11 adds `fetch` and the rest of the network APIs.
 
 Each step lands with its tests, its rows in `kavach/Ops.h`, its
 declarations in `types/forge.d.ts` and its WinterTC.md rows (decision D20:
-an entry is âœ… only when tests cover it).
+an entry is Ã¢Å“â€¦ only when tests cover it).
 
 | Step | APIs | Notes |
 |---|---|---|
 | 10.1 | `DOMException`, `atob`, `btoa`, `TextEncoder`, `TextDecoder` | The architecture of section 2. Done: see HISTORY.md. |
-| 10.2 | `EventTarget`, `Event`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `reportError`, the global `error` / `unhandledrejection` / `rejectionhandled` events and `onâ€¦` properties, `self`, `navigator.userAgent` (`"Forge"`) | Done: section 5. An uncaught error first fires `error` on the program's global; exit code 1 only if no listener cancels it (D28). |
+| 10.2 | `EventTarget`, `Event`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `reportError`, the global `error` / `unhandledrejection` / `rejectionhandled` events and `onÃ¢â‚¬Â¦` properties, `self`, `navigator.userAgent` (`"Forge"`) | Done: section 5. An uncaught error first fires `error` on the program's global; exit code 1 only if no listener cancels it (D28). |
 | 10.3 | `AbortController`, `AbortSignal` (`abort`, `timeout`, `any`), the `signal` option of `addEventListener`; WPT coverage (section 4) | Section 6. WPT cases are transcribed and recorded, not run (D29, section 4). |
 | 10.4 | `structuredClone`, `MessageChannel`, `MessagePort`, `MessageEvent` | Section 7. Clone through the engine's structured clone with Forge's callbacks; transfer of `ArrayBuffer` and `MessagePort`. |
 | 10.5 | `URL`, `URLSearchParams` | Section 8. A WHATWG URL parser in portable C++ with IDNA from Forge's own Unicode tables, unit-tested and fuzzed like `runtime/Encoding`, and checked against WPT's URL data. |
@@ -581,7 +581,8 @@ Generate HMAC keys or import them from raw bytes and JSON Web Keys
 for the four SHA algorithms supported by digest. Generated keys default to
 the hash block size. A partial final byte keeps its high bits. JWK import
 checks the octet key type, canonical base64url, algorithm, allowed operations
-and extractability. The engine supplies the base64url codec. Import snapshots the exact BufferSource range. Each realm keeps
+and extractability. The engine supplies the base64url codec.
+Import snapshots the exact BufferSource range. Each realm keeps
 the bytes and usage flags in a private WeakMap. Public algorithm metadata
 is descriptive only. A non-extractable key can sign or verify according
 to its usages. Export always returns an independent copy.
@@ -589,3 +590,7 @@ to its usages. Export always returns an independent copy.
 Windows CNG computes each HMAC. Verification compares all bytes of
 equal-length tags in native code. Test against RFC 4231 and RFC 2202,
 including mismatches, usage enforcement, and mutation of caller buffers.
+
+Run `node tests/manual/hmac-interop.mjs path/to/forge.exe` to compare
+220 deterministic cases with Node across SHA block and padding boundaries.
+The test also changes the last byte of each tag and checks for rejection.
