@@ -1129,7 +1129,7 @@ declare global {
     [Symbol.iterator](): IterableIterator<[string, string]>;
   }
 
-  type BodyInit = Blob | ForgeBufferSource | URLSearchParams | ReadableStream<Uint8Array> | string;
+  type BodyInit = Blob | FormData | ForgeBufferSource | URLSearchParams | ReadableStream<Uint8Array> | string;
   type RequestMode = "cors" | "no-cors" | "same-origin";
   type RequestCredentials = "omit" | "same-origin" | "include";
   type RequestCache = "default" | "no-store" | "reload" | "no-cache" | "force-cache" | "only-if-cached";

@@ -1609,6 +1609,8 @@
   let serializeBlob;
   let deserializeBlob;
   const blobs = new WeakMapCtor();
+  // File -> { name, lastModified }. Every File also has a Blob record.
+  const files = new WeakMapCtor();
   const formDataRecords = new WeakMapCtor();
   const blobUrls = new MapCtor();
 
@@ -1630,9 +1632,6 @@
       ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, 'byteOffset').get);
     const TypedArraySet = uncurryThis(TypedArrayPrototype.set);
     const utf8Encoding = encodingForLabel('utf-8');
-
-    // File -> { name, lastModified }. Every File also has a Blob record.
-    const files = new WeakMapCtor();
 
     function normalizeBlobType(value) {
       const type = `${value}`;
@@ -2720,6 +2719,115 @@
       return state.reader !== undefined || state.disturbed;
     }
 
+    // Snapshot the field list and immutable file slices at construction.
+    // Only the current output chunk is copied out of private Blob storage.
+    function encodeMultipart(entries) {
+      const boundary = "----ForgeFormBoundary" + createUuid(cryptoObject);
+      const parts = newList();
+
+      function normalize(text, disposition, filename) {
+        let result = "";
+        let start = 0;
+        const length = text.length;
+        for (let i = 0; i < length; ++i) {
+          const code = StringCharCodeAt(text, i);
+          if (code === 13 || code === 10) {
+            result += StringPrototypeSlice(text, start, i);
+            if (filename) {
+              result += code === 13 ? "%0D" : "%0A";
+            } else {
+              if (code === 13 && i + 1 < length &&
+                StringCharCodeAt(text, i + 1) === 10) {
+                ++i;
+              }
+              result += disposition ? "%0D%0A" : "\r\n";
+            }
+            start = i + 1;
+          } else if (disposition && code === 34) {
+            result += StringPrototypeSlice(text, start, i) + "%22";
+            start = i + 1;
+          }
+        }
+        return start === 0 ? text : result + StringPrototypeSlice(text, start);
+      }
+
+      function append(bytes) {
+        if (typedLength(bytes) !== 0) {
+          listAppend(parts, bytes);
+        }
+      }
+
+      const count = entries.length;
+      for (let i = 0; i < count; ++i) {
+        const entry = entries[i];
+        const value = entry.value;
+        let header = "--" + boundary +
+          "\r\nContent-Disposition: form-data; name=\"" +
+          normalize(entry.name, true, false) + "\"";
+
+        if (typeof value === "string") {
+          append(utf8Encode(header + "\r\n\r\n"));
+          append(utf8Encode(normalize(value, false, false)));
+        } else {
+          const file = WeakMapGet(files, value);
+          const blob = WeakMapGet(blobs, value);
+          header += "; filename=\"" + normalize(file.name, true, true) +
+            "\"\r\nContent-Type: " +
+            (blob.type === "" ? "application/octet-stream" : blob.type) +
+            "\r\n\r\n";
+          append(utf8Encode(header));
+          append(blob.bytes);
+        }
+        append(utf8Encode("\r\n"));
+      }
+      append(utf8Encode("--" + boundary + "--\r\n"));
+
+      let index = 0;
+      let offset = 0;
+      const stream = new ReadableStream({
+        __proto__: null,
+        type: "bytes",
+        pull(controller) {
+          if (index === parts.length) {
+            closeByteStream(controller);
+            return;
+          }
+
+          const bytes = parts[index];
+          const length = typedLength(bytes);
+          const size = MathMin(65536, length - offset);
+          const view = new Uint8ArrayCtor(
+            typedArrayBuffer(bytes), typedOffset(bytes) + offset, size
+          );
+          const chunk = new Uint8ArrayCtor(copyBufferSource(view));
+
+          offset += size;
+          if (offset === length) {
+            parts[index] = undefined;
+            ++index;
+            offset = 0;
+          }
+
+          enqueueByteChunk(controller, chunk);
+          if (index === parts.length) {
+            closeByteStream(controller);
+          }
+        },
+        cancel() {
+          while (index < parts.length) {
+            parts[index++] = undefined;
+          }
+          offset = 0;
+        }
+      });
+
+      return {
+        __proto__: null,
+        stream,
+        type: "multipart/form-data; boundary=" + boundary
+      };
+    }
+
     function extractBody(body) {
       const result = { __proto__: null, stream: null, type: null };
       if (body === null || body === undefined) return result;
@@ -2738,7 +2846,7 @@
         result.stream = bodyBlobStream(body);
         return result;
       } else if (WeakMapGet(formDataRecords, body) !== undefined) {
-        throw typeError("Multipart FormData bodies are not supported");
+        return encodeMultipart(WeakMapGet(formDataRecords, body));
       } else {
         let string;
         if (WeakMapGet(searchParamsRecords, body) !== undefined) {

@@ -191,3 +191,8 @@ const requestAbort: AbortSignal = localRequest.clone().signal;
 const requestText: Promise<string> = new Request(localRequest).text();
 // @ts-expect-error streaming request bodies support half duplex only
 new Request(localRequest, { duplex: "full" });
+
+const multipartFields = new FormData();
+multipartFields.append("name", "Forge");
+const multipartBody = new Response(multipartFields);
+const uploadRequest = new Request("https://example.test", { method: "POST", body: multipartFields });
