@@ -171,7 +171,8 @@ bool OpAllows(
     X(CompressionStream, "CompressionStream", None) \
     X(DecompressionStream, "DecompressionStream", None) \
     X(Headers, "Headers", None) \
-    X(Response, "Response", None)
+    X(Response, "Response", None) \
+    X(Request, "Request", None)
 
 enum class Op : uint16_t
 {

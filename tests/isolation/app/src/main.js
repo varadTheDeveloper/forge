@@ -209,6 +209,10 @@ const packageHeaders = webby.readHeaders(appHeaders);
 log("package headers: " + Headers.prototype.get.call(packageHeaders, "x-test") +
     " / " + appHeaders.get("X-Test"));
 
+const localRequest = new Request("https://example.test/", { method: "POST", body: "local" });
+const localResponse = await webby.readRequest(localRequest);
+log("package body: " + await Response.prototype.text.call(localResponse));
+
 const packageUpload = webby.upload(new Blob(["contents"], { type: "text/plain" }));
 log("package upload: " + packageUpload.name + " " + packageUpload.type + " " +
     await new Blob([packageUpload]).text());

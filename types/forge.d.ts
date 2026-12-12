@@ -1130,6 +1130,56 @@ declare global {
   }
 
   type BodyInit = Blob | ForgeBufferSource | URLSearchParams | ReadableStream<Uint8Array> | string;
+  type RequestMode = "cors" | "no-cors" | "same-origin";
+  type RequestCredentials = "omit" | "same-origin" | "include";
+  type RequestCache = "default" | "no-store" | "reload" | "no-cache" | "force-cache" | "only-if-cached";
+  type RequestRedirect = "follow" | "error" | "manual";
+  type ReferrerPolicy = "" | "no-referrer" | "no-referrer-when-downgrade" | "same-origin" |
+    "origin" | "strict-origin" | "origin-when-cross-origin" | "strict-origin-when-cross-origin" | "unsafe-url";
+  interface RequestInit {
+    method?: string;
+    headers?: HeadersInit;
+    body?: BodyInit | null;
+    mode?: RequestMode;
+    credentials?: RequestCredentials;
+    cache?: RequestCache;
+    redirect?: RequestRedirect;
+    referrer?: string;
+    referrerPolicy?: ReferrerPolicy;
+    integrity?: string;
+    keepalive?: boolean;
+    signal?: AbortSignal | null;
+    duplex?: "half";
+  }
+
+  /** An in-memory request. Constructing it does not start network I/O. */
+  class Request {
+    constructor(input: string | URL | Request, init?: RequestInit);
+    readonly method: string;
+    readonly url: string;
+    readonly headers: Headers;
+    readonly destination: "";
+    readonly referrer: string;
+    readonly referrerPolicy: ReferrerPolicy;
+    readonly mode: RequestMode;
+    readonly credentials: RequestCredentials;
+    readonly cache: RequestCache;
+    readonly redirect: RequestRedirect;
+    readonly integrity: string;
+    readonly keepalive: boolean;
+    readonly signal: AbortSignal;
+    readonly duplex: "half";
+    readonly body: ReadableStream<Uint8Array> | null;
+    readonly bodyUsed: boolean;
+    clone(): Request;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    blob(): Promise<Blob>;
+    bytes(): Promise<Uint8Array>;
+    formData(): Promise<FormData>;
+    json(): Promise<unknown>;
+    text(): Promise<string>;
+  }
+
   interface ResponseInit {
     headers?: HeadersInit;
     status?: number;

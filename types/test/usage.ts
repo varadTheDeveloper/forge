@@ -183,3 +183,11 @@ const localBytes: Promise<Uint8Array> = localResponse.clone().bytes();
 const localText: Promise<string> = new Response(new URLSearchParams("a=b")).text();
 // @ts-expect-error an arbitrary object requires Response.json()
 new Response({ data: 1 });
+
+const localRequest = new Request("https://example.test", {
+  method: "POST", headers: copiedHeaders, body: new Uint8Array(3), duplex: "half",
+});
+const requestAbort: AbortSignal = localRequest.clone().signal;
+const requestText: Promise<string> = new Request(localRequest).text();
+// @ts-expect-error streaming request bodies support half duplex only
+new Request(localRequest, { duplex: "full" });

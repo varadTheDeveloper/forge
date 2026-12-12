@@ -117,6 +117,7 @@ const char* const kWebApiGlobalNames[] = {
     // Phase 11
     "Headers",
     "Response",
+    "Request",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);

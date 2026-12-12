@@ -2977,54 +2977,279 @@
         return state === undefined ? notBranded('Response', 'headers', this, arguments) : state.headers;
       }
 
-      get body() {
-        const state = WeakMapGet(responses, this);
-        return state === undefined ? notBranded('Response', 'body', this, arguments) : state.stream;
-      }
+    }
 
-      get bodyUsed() {
-        const state = WeakMapGet(responses, this);
-        return state === undefined ? notBranded('Response', 'bodyUsed', this, arguments) : bodyUsed(state);
+    // Fetch Body mixin. Separate named methods keep brand checks specific
+    // to each interface while sharing the stream algorithms.
+    function installBody(proto, slots, iface) {
+      for (const member of ['body', 'bodyUsed']) {
+        const getter = {
+          get [member]() {
+            const state = WeakMapGet(slots, this);
+            if (state === undefined) return notBranded(iface, member, this, arguments);
+            return member === 'body' ? state.stream : bodyUsed(state);
+          },
+        };
+        ObjectDefineProperty(proto, member, ObjectGetOwnPropertyDescriptor(getter, member));
       }
-
-      async arrayBuffer() {
-        const state = WeakMapGet(responses, this);
-        if (state === undefined) return notBranded('Response', 'arrayBuffer', this, arguments);
-        return consumeBody(state, 'arrayBuffer');
-      }
-
-      async bytes() {
-        const state = WeakMapGet(responses, this);
-        if (state === undefined) return notBranded('Response', 'bytes', this, arguments);
-        return consumeBody(state, 'bytes');
-      }
-
-      async text() {
-        const state = WeakMapGet(responses, this);
-        if (state === undefined) return notBranded('Response', 'text', this, arguments);
-        return consumeBody(state, 'text');
-      }
-
-      async json() {
-        const state = WeakMapGet(responses, this);
-        if (state === undefined) return notBranded('Response', 'json', this, arguments);
-        return consumeBody(state, 'json');
-      }
-
-      async blob() {
-        const state = WeakMapGet(responses, this);
-        if (state === undefined) return notBranded('Response', 'blob', this, arguments);
-        return consumeBody(state, 'blob');
-      }
-
-      async formData() {
-        const state = WeakMapGet(responses, this);
-        if (state === undefined) return notBranded('Response', 'formData', this, arguments);
-        return consumeBody(state, 'formData');
+      for (const member of ['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text']) {
+        const method = {
+          async [member]() {
+            const state = WeakMapGet(slots, this);
+            if (state === undefined) return notBranded(iface, member, this, arguments);
+            return consumeBody(state, member);
+          },
+        };
+        ObjectDefineProperty(proto, member, ObjectGetOwnPropertyDescriptor(method, member));
       }
     }
 
+    installBody(Response.prototype, responses, 'Response');
     defineInterface(Response, 'Response', undefined);
+
+    const requestSlots = new WeakMapCtor();
+
+    function parseRequestUrl(input) {
+      const parts = urlParse(input, undefined);
+      if (parts === null || parts[kUsername] || parts[kPassword]) {
+        throw typeError('Expected an absolute URL without credentials.');
+      }
+      return parts[kHref];
+    }
+
+    function followSignal(signal) {
+      if (signal === null || signal === undefined) return createSignal();
+      if (signalStatus(signal) === kNotASignal) throw typeError('Expected an AbortSignal.');
+      const inputs = newList();
+      listAppend(inputs, signal);
+      return dependentSignal(inputs);
+    }
+
+    function proxyBody(stream) {
+      const transform = new TransformStream();
+      const { readable, writable } = WeakMapGet(transformStates, transform);
+      observeRejection(beginPipe(stream, writable, undefined));
+      return readable;
+    }
+
+    function requestEnum(value, allowed, member) {
+      const text = `${value}`;
+      for (let i = 0; i < allowed.length; ++i) {
+        if (text === allowed[i])
+          return text;
+      }
+      throw typeError(`Invalid Request ${member}`);
+    }
+
+    function requestMethod(value) {
+      const method = byteString(value);
+      if (method.length === 0)
+        throw typeError('Invalid Request method');
+      for (let i = 0; i < method.length; ++i) {
+        if (!tokenCharacter(StringCharCodeAt(method, i)))
+          throw typeError('Invalid Request method');
+      }
+
+      switch (StringPrototypeToLowerCase(method)) {
+        case 'connect':
+        case 'trace':
+        case 'track':
+          throw typeError('Forbidden Request method');
+        case 'delete': return 'DELETE';
+        case 'get': return 'GET';
+        case 'head': return 'HEAD';
+        case 'options': return 'OPTIONS';
+        case 'post': return 'POST';
+        case 'put': return 'PUT';
+        default: return method;
+      }
+    }
+
+    function requestReferrer(value) {
+      const text = toUSVString(value);
+      if (text === '' || text === 'about:client')
+        return text;
+      return parseRequestUrl(text);
+    }
+
+    const requestHeadersHas = uncurryThis(Headers.prototype.has);
+
+    class Request {
+      constructor(input, init = undefined) {
+        requireArguments(arguments.length, 1, 'Request');
+
+        const source = WeakMapGet(requestSlots, input);
+        const url = source === undefined
+          ? parseRequestUrl(toUSVString(input))
+          : source.url;
+        const options = toDictionary(init, 'Request') ?? ObjectCreate(null);
+
+        const body = options.body;
+        const cache = options.cache;
+        const credentials = options.credentials;
+        const duplex = options.duplex;
+        const headers = options.headers;
+        const integrity = options.integrity;
+        const keepalive = options.keepalive;
+        const method = options.method;
+        const mode = options.mode;
+        const redirect = options.redirect;
+        const referrer = options.referrer;
+        const referrerPolicy = options.referrerPolicy;
+        const signal = options.signal;
+
+        const hasInit = body !== undefined || cache !== undefined ||
+          credentials !== undefined || duplex !== undefined ||
+          headers !== undefined || integrity !== undefined ||
+          keepalive !== undefined || method !== undefined ||
+          mode !== undefined || redirect !== undefined ||
+          referrer !== undefined || referrerPolicy !== undefined ||
+          signal !== undefined;
+
+        const state = {
+          __proto__: null, url,
+          method: source === undefined ? 'GET' : source.method,
+          headers: undefined,
+          stream: null,
+          mode: source === undefined ? 'cors' : source.mode,
+          credentials: source === undefined ? 'same-origin' : source.credentials,
+          cache: source === undefined ? 'default' : source.cache,
+          redirect: source === undefined ? 'follow' : source.redirect,
+          referrer: source === undefined || hasInit ? 'about:client' : source.referrer,
+          referrerPolicy: source === undefined || hasInit ? '' : source.referrerPolicy,
+          integrity: source === undefined ? '' : source.integrity,
+          keepalive: source === undefined ? false : source.keepalive,
+          signal: undefined,
+          streaming: false
+        };
+
+        if (cache !== undefined)
+          state.cache = requestEnum(cache, [
+            'default', 'no-store', 'reload', 'no-cache',
+            'force-cache', 'only-if-cached'
+          ], 'cache');
+
+        if (credentials !== undefined)
+          state.credentials = requestEnum(credentials, [
+            'omit', 'same-origin', 'include'
+          ], 'credentials');
+
+        if (duplex !== undefined)
+          requestEnum(duplex, ['half'], 'duplex');
+
+        if (integrity !== undefined)
+          state.integrity = `${integrity}`;
+        if (keepalive !== undefined)
+          state.keepalive = !!keepalive;
+        if (method !== undefined)
+          state.method = requestMethod(method);
+
+        if (mode !== undefined)
+          state.mode = requestEnum(mode, [
+            'same-origin', 'no-cors', 'cors'
+          ], 'mode');
+
+        if (redirect !== undefined)
+          state.redirect = requestEnum(redirect, [
+            'follow', 'error', 'manual'
+          ], 'redirect');
+
+        if (referrer !== undefined)
+          state.referrer = requestReferrer(referrer);
+
+        if (referrerPolicy !== undefined)
+          state.referrerPolicy = requestEnum(referrerPolicy, [
+            '', 'no-referrer', 'no-referrer-when-downgrade',
+            'same-origin', 'origin', 'strict-origin',
+            'origin-when-cross-origin', 'strict-origin-when-cross-origin',
+            'unsafe-url'
+          ], 'referrerPolicy');
+
+        if (state.cache === 'only-if-cached' && state.mode !== 'same-origin')
+          throw typeError('only-if-cached requires same-origin mode');
+
+        if (state.mode === 'no-cors' && state.method !== 'GET' &&
+          state.method !== 'HEAD' && state.method !== 'POST')
+          throw typeError('Invalid method for no-cors mode');
+
+        state.signal = followSignal(signal !== undefined
+          ? signal
+          : source === undefined ? null : source.signal);
+
+        state.headers = headers !== undefined
+          ? new Headers(headers)
+          : source === undefined ? new Headers() : copyHeaders(source.headers);
+
+        const hasBody = body !== undefined && body !== null;
+        const inheritBody = !hasBody && source !== undefined && source.stream !== null;
+
+        if ((hasBody || inheritBody) &&
+          (state.method === 'GET' || state.method === 'HEAD'))
+          throw typeError('GET and HEAD requests cannot have a body');
+
+        if (hasBody) {
+          state.streaming = WeakMapGet(readableStates, body) !== undefined;
+          if (state.streaming && duplex === undefined)
+            throw typeError('A streaming request body requires duplex half');
+        } else if (inheritBody) {
+          state.streaming = source.streaming;
+        }
+
+        if (state.streaming) {
+          if (state.keepalive)
+            throw typeError('Streaming request bodies cannot use keepalive');
+          if (state.mode !== 'same-origin' && state.mode !== 'cors')
+            throw typeError('Invalid mode for a streaming request body');
+        }
+
+        const request = platformObject(new.target, Request.prototype);
+
+        if (hasBody) {
+          const extracted = extractBody(body);
+          state.stream = extracted.stream;
+          if (extracted.type != null && !requestHeadersHas(state.headers, 'content-type'))
+            storeHeader(WeakMapGet(headersSlots, state.headers),
+              'content-type', extracted.type, false);
+        } else if (inheritBody) {
+          if (bodyUnusable(source.stream))
+            throw typeError('Request body is unusable');
+          state.stream = proxyBody(source.stream);
+        }
+
+        WeakMapSet(requestSlots, request, state);
+        return request;
+      }
+
+      clone() {
+        const state = WeakMapGet(requestSlots, this);
+        if (state === undefined) return notBranded('Request', 'clone', this, arguments);
+        if (state.stream !== null && bodyUnusable(state.stream))
+          throw typeError('Request body is unusable');
+        const request = platformObject(undefined, Request.prototype);
+        const copy = { __proto__: null, ...state, headers: copyHeaders(state.headers),
+          signal: followSignal(state.signal) };
+        if (state.stream !== null)
+          copy.stream = cloneBody(state);
+        WeakMapSet(requestSlots, request, copy);
+        return request;
+      }
+    }
+
+    for (const member of ['method', 'url', 'headers', 'destination', 'referrer', 'referrerPolicy',
+               'mode', 'credentials', 'cache', 'redirect', 'integrity', 'keepalive', 'signal', 'duplex']) {
+      const getter = {
+        get [member]() {
+          const state = WeakMapGet(requestSlots, this);
+          if (state === undefined) return notBranded('Request', member, this, arguments);
+          if (member === 'destination') return '';
+          if (member === 'duplex') return 'half';
+          return state[member];
+        },
+      };
+      ObjectDefineProperty(Request.prototype, member, ObjectGetOwnPropertyDescriptor(getter, member));
+    }
+    installBody(Request.prototype, requestSlots, 'Request');
+    defineInterface(Request, 'Request', undefined);
   }
 
   // ------------------------------------------------------------------
@@ -4233,6 +4458,50 @@
   // TypeError, as the standard says.
   const signalToken = ObjectFreeze({ __proto__: null });
 
+  function dependentSignal(inputs) {
+    const result = createSignal();
+    const state = signalStateOf(result);
+
+    for (let i = 0; i < inputs.length; i++) {
+      const input = signalStateOf(inputs[i]);
+
+      if (input !== undefined ? input.aborted : signalStatus(inputs[i]) === kSignalAborted) {
+        state.aborted = true;
+        state.reason = input !== undefined ? input.reason : foreignSignalReason(inputs[i]);
+        return result;
+      }
+    }
+
+    state.dependent = true;
+
+    for (let i = 0; i < inputs.length; i++) {
+      const input = signalStateOf(inputs[i]);
+
+      if (input === undefined) {
+        linkForeign(state, inputs[i]);
+      } else if (!input.dependent) {
+        linkLocal(state, input);
+      } else {
+        // A dependent's own sources, never the dependent itself.
+        for (let j = 0; j < input.links.length; j++) {
+          const link = input.links[j];
+
+          if (link.foreign !== undefined) {
+            linkForeign(state, link.foreign);
+          } else {
+            const source = WeakRefDeref(link.source);
+
+            if (source !== undefined) {
+              linkLocal(state, source);
+            }
+          }
+        }
+      }
+    }
+
+    return result;
+  }
+
   function createSignal() {
     return new AbortSignal(signalToken);
   }
@@ -4292,47 +4561,7 @@
     static any(signals) {
       requireArguments(arguments.length, 1, 'AbortSignal.any');
       const inputs = toSignalSequence(signals, 'AbortSignal.any');
-      const result = createSignal();
-      const state = signalStateOf(result);
-
-      for (let i = 0; i < inputs.length; i++) {
-        const input = signalStateOf(inputs[i]);
-
-        if (input !== undefined ? input.aborted : signalStatus(inputs[i]) === kSignalAborted) {
-          state.aborted = true;
-          state.reason = input !== undefined ? input.reason : foreignSignalReason(inputs[i]);
-          return result;
-        }
-      }
-
-      state.dependent = true;
-
-      for (let i = 0; i < inputs.length; i++) {
-        const input = signalStateOf(inputs[i]);
-
-        if (input === undefined) {
-          linkForeign(state, inputs[i]);
-        } else if (!input.dependent) {
-          linkLocal(state, input);
-        } else {
-          // A dependent's own sources, never the dependent itself.
-          for (let j = 0; j < input.links.length; j++) {
-            const link = input.links[j];
-
-            if (link.foreign !== undefined) {
-              linkForeign(state, link.foreign);
-            } else {
-              const source = WeakRefDeref(link.source);
-
-              if (source !== undefined) {
-                linkLocal(state, source);
-              }
-            }
-          }
-        }
-      }
-
-      return result;
+      return dependentSignal(inputs);
     }
 
     get aborted() {
@@ -5106,6 +5335,7 @@
     if (input.reader !== undefined || output.writer !== undefined) {
       throw typeError('Cannot pipe a locked stream.');
     }
+    input.disturbed = true;
     const reader = WeakMapGet(defaultReaders, new ReadableStreamDefaultReader(source));
     const writerObject = new WritableStreamDefaultWriter(destination);
     const writer = WeakMapGet(defaultWriters, writerObject);

@@ -214,3 +214,9 @@ export function readHeaders(headers) {
   Headers.prototype.append.call(headers, "X-Test", "package");
   return new Headers(headers);
 }
+
+export async function readRequest(request) {
+  const method = Object.getOwnPropertyDescriptor(Request.prototype, "method").get.call(request);
+  const text = await Request.prototype.text.call(request);
+  return new Response(method + " " + text);
+}
