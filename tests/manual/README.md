@@ -20,3 +20,10 @@ Run these from the repository root with a local Forge build.
   hash. Valid and incorrect 32-byte tags both require the complete message.
   Compare medians on the same machine. A displayed zero can reflect timer
   resolution.
+
+## AES-GCM interoperability
+
+Run `node tests/manual/aes-gcm-interop.mjs path/to/forge.exe` on Windows.
+The 270 cases cover three key sizes, five tag sizes, empty and nonempty
+associated data, and ciphertext lengths around block boundaries. Every
+case also checks that changing the tag causes authentication to fail.
