@@ -1516,11 +1516,13 @@ bool NativeQueueTask(JSContext* cx, unsigned argc, JS::Value* vp)
 /// as a new array of strings (all ASCII).
 bool UrlComponents(JSContext* cx, const url::Url& record, JS::MutableHandleValue rval)
 {
-    JS::RootedValueVector values(cx);
-
+    JS::RootedValueArray<url::kGetterCount> values(cx);
+    // NewByteString copies its input. Retain the serialization buffer
+    // across getters, starting with the usually longest value (href).
+    url::Text text;
     for (Size i = 0; i < url::kGetterCount; ++i)
     {
-        url::Text text;
+        text.Clear();
 
         if (!url::Get(record, static_cast<url::Getter>(i), text))
         {
@@ -1530,10 +1532,11 @@ bool UrlComponents(JSContext* cx, const url::Url& record, JS::MutableHandleValue
 
         JSString* str = NewByteString(cx, text.Data(), text.Size());
 
-        if (!str || !values.append(JS::StringValue(str)))
+        if (!str)
         {
             return false;
         }
+        values[i].setString(str);
     }
 
     JSObject* array = JS::NewArrayObject(cx, values);

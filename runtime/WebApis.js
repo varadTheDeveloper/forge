@@ -6677,7 +6677,6 @@
   // Makes `self` a URL object for the parts urlParse returned.
   function initUrl(self, parts) {
     const record = { __proto__: null, parts, params: undefined };
-    record.params = newSearchParams(parseForm(queryOf(parts)), record);
     WeakMapSet(urlRecords, self, record);
     return self;
   }
@@ -6750,7 +6749,9 @@
       }
 
       record.parts = parts;
-      WeakMapGet(searchParamsRecords, record.params).list = parseForm(queryOf(parts));
+      if (record.params !== undefined) {
+        WeakMapGet(searchParamsRecords, record.params).list = parseForm(queryOf(parts));
+      }
     }
 
     get origin() {
@@ -6838,12 +6839,21 @@
       record.parts = parts;
       // From the query as stored (tabs and newlines removed, percent-
       // encoded), which is what WPT's stripping cases expect.
-      WeakMapGet(searchParamsRecords, record.params).list = parseForm(queryOf(parts));
+      if (record.params !== undefined) {
+        WeakMapGet(searchParamsRecords, record.params).list = parseForm(queryOf(parts));
+      }
     }
 
     get searchParams() {
       const record = WeakMapGet(urlRecords, this);
-      return record !== undefined ? record.params : notBranded('URL', 'searchParams', this, arguments);
+      if (record === undefined) {
+        return notBranded('URL', 'searchParams', this, arguments);
+      }
+      // Parse only on first access, then keep the same live object across setters.
+      if (record.params === undefined) {
+        record.params = newSearchParams(parseForm(queryOf(record.parts)), record);
+      }
+      return record.params;
     }
 
     get hash() {
