@@ -62,19 +62,21 @@ def generate():
 def main():
     content = generate()
 
-    if len(sys.argv) > 1 and sys.argv[1] == "--check":
-        try:
-            with open(OUTPUT, encoding="utf-8", newline=None) as f:
-                current = f.read()
-        except FileNotFoundError:
-            current = None
+    # Preserve timestamps on no-op regeneration so incremental builds can
+    # reuse WebApis.obj and skip relinking the executable.
+    try:
+        with open(OUTPUT, encoding="utf-8", newline=None) as f:
+            current = f.read()
+    except FileNotFoundError:
+        current = None
 
-        if current != content:
-            print("runtime/WebApis.js.inc is out of date: run python tools/gen-webapis.py")
-            return 1
-
+    if current == content:
         print("runtime/WebApis.js.inc is up to date")
         return 0
+
+    if len(sys.argv) > 1 and sys.argv[1] == "--check":
+        print("runtime/WebApis.js.inc is out of date: run python tools/gen-webapis.py")
+        return 1
 
     with open(OUTPUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(content)

@@ -1,5 +1,22 @@
 # Manual tests
 
+## Offline Windows checks
+
+From the repository root in PowerShell 7, run
+`./tools/check-local.ps1 -Python C:\mozilla-build\python3\python3.exe`
+for syntax, generated sources, WPT coverage and TypeScript. Node 24,
+Python and an npm cache containing TypeScript 5.9.3 are required.
+The syntax checker uses Node's experimental VM modules to parse the
+tests in a single process without executing them.
+
+The engine owner can add `-Build -InstallDir ../build/bin` to build
+the already provisioned engine, run the self-test and runtime suite,
+then compare all manual interoperability cases against Node. Use
+`-EngineDir` for a separate engine checkout. Add `-Core` for MSVC unit
+and smoke tests. Linux sanitizer and fuzz jobs still run separately.
+
+## Console tests
+
 These need a person at a console, so `run-runtime-tests.ps1` cannot run them.
 
 | Script | What to do | Expected |
