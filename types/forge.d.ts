@@ -884,9 +884,20 @@ declare global {
     readonly size: (chunk: { byteLength: number }) => number;
   }
 
-  interface UnderlyingSource<T> {
+  interface UnderlyingSource<T = unknown> {
+    type?: undefined;
     start?(controller: ReadableStreamDefaultController<T>): void | PromiseLike<void>;
     pull?(controller: ReadableStreamDefaultController<T>): void | PromiseLike<void>;
+    cancel?(reason?: unknown): void | PromiseLike<void>;
+  }
+
+  interface UnderlyingDefaultSource<T = unknown> extends UnderlyingSource<T> {}
+
+  interface UnderlyingByteSource {
+    type: "bytes";
+    autoAllocateChunkSize?: number;
+    start?(controller: ReadableByteStreamController): void | PromiseLike<void>;
+    pull?(controller: ReadableByteStreamController): void | PromiseLike<void>;
     cancel?(reason?: unknown): void | PromiseLike<void>;
   }
 
@@ -898,12 +909,47 @@ declare global {
     error(reason?: unknown): void;
   }
 
+  class ReadableByteStreamController {
+    private constructor();
+    readonly byobRequest: ReadableStreamBYOBRequest | null;
+    readonly desiredSize: number | null;
+    close(): void;
+    enqueue(chunk: ArrayBufferView): void;
+    error(reason?: unknown): void;
+  }
+
+  class ReadableStreamBYOBRequest {
+    private constructor();
+    readonly view: Uint8Array | null;
+    respond(bytesWritten: number): void;
+    respondWithNewView(view: ArrayBufferView): void;
+  }
+
   type ReadableStreamReadResult<T> = { done: false; value: T } | { done: true; value: undefined };
+
+  type ReadableStreamBYOBReadResult<T extends ArrayBufferView> =
+    | { done: false; value: T }
+    | { done: true; value: T | undefined };
+
+  interface ReadableStreamBYOBReaderReadOptions {
+    /** Minimum number of elements to read, or bytes for a DataView. Defaults to 1. */
+    min?: number;
+  }
 
   class ReadableStreamDefaultReader<T = unknown> {
     constructor(stream: ReadableStream<T>);
     readonly closed: Promise<void>;
     read(): Promise<ReadableStreamReadResult<T>>;
+    releaseLock(): void;
+    cancel(reason?: unknown): Promise<void>;
+  }
+
+  class ReadableStreamBYOBReader {
+    constructor(stream: ReadableStream<Uint8Array>);
+    readonly closed: Promise<void>;
+    read<T extends ArrayBufferView>(
+      view: T, options?: ReadableStreamBYOBReaderReadOptions
+    ): Promise<ReadableStreamBYOBReadResult<T>>;
     releaseLock(): void;
     cancel(reason?: unknown): Promise<void>;
   }
@@ -920,18 +966,29 @@ declare global {
     readonly writable: WritableStream<W>;
   }
 
-  class ReadableStream<T = unknown> {
-    static from<T>(iterable: Iterable<T | PromiseLike<T>> | AsyncIterable<T>): ReadableStream<T>;
-    tee(): [ReadableStream<T>, ReadableStream<T>];
-    constructor(source?: UnderlyingSource<T>, strategy?: QueuingStrategy<T>);
+  interface ReadableStream<T = unknown> {
     readonly locked: boolean;
     cancel(reason?: unknown): Promise<void>;
-    getReader(): ReadableStreamDefaultReader<T>;
+    getReader(options: { mode: "byob" }): ReadableStreamBYOBReader;
+    getReader(options?: { mode?: undefined }): ReadableStreamDefaultReader<T>;
+    tee(): [ReadableStream<T>, ReadableStream<T>];
     pipeTo(destination: WritableStream<T>, options?: StreamPipeOptions): Promise<void>;
     pipeThrough<R>(transform: ReadableWritablePair<R, T>, options?: StreamPipeOptions): ReadableStream<R>;
     values(options?: { preventCancel?: boolean }): AsyncIterableIterator<T>;
     [Symbol.asyncIterator](): AsyncIterableIterator<T>;
   }
+
+  var ReadableStream: {
+    readonly prototype: ReadableStream<unknown>;
+    new<T extends Uint8Array = Uint8Array>(
+      source: UnderlyingByteSource,
+      strategy?: { highWaterMark?: number; size?: never }
+    ): ReadableStream<Uint8Array>;
+    new<T = unknown>(
+      source?: UnderlyingDefaultSource<T>, strategy?: QueuingStrategy<T>
+    ): ReadableStream<T>;
+    from<T>(iterable: Iterable<T | PromiseLike<T>> | AsyncIterable<T>): ReadableStream<T>;
+  };
 
   interface UnderlyingSink<T> {
     start?(controller: WritableStreamDefaultController): void | PromiseLike<void>;

@@ -707,6 +707,7 @@
     if (state.status !== 'readable') {
       return;
     }
+    invalidateRequest(state);
     state.status = failed ? 'errored' : 'closed';
     state.reason = reason;
     state.queue = streamQueue();
@@ -791,7 +792,15 @@
         }
         resolve({ value: item.value, done: false });
       } else {
-        queuePut(state.reads, { __proto__: null, resolve, reject });
+        if (state.allocate !== undefined) {
+          const capacity = state.allocate;
+          const range = { __proto__: null, buffer: new streamArrayBuffer(capacity),
+                          offset: 0, length: capacity, width: 1, ctor: Uint8ArrayCtor };
+          queuePut(state.reads, { __proto__: null, range, capacity, byob: false,
+                                  minimum: 1, filled: 0, resolve, reject });
+        } else {
+          queuePut(state.reads, { __proto__: null, resolve, reject });
+        }
         pullReadable(state);
       }
     });
@@ -802,6 +811,15 @@
     if (state === undefined) {
       return;
     }
+    // A partially filled BYOB request belongs to the stream. Requeue
+    // those bytes when a reader releases its lock before meeting min.
+    const pending = state.reads[state.reads.first];
+    if (pending !== undefined && pending.filled > 0) {
+      const { buffer, offset } = pending.range;
+      const view = new Uint8ArrayCtor(buffer, offset, pending.filled);
+      queueBytes(state, new Uint8ArrayCtor(copyBufferSource(view)));
+    }
+    invalidateRequest(state);
     reader.stream = state.reader = undefined;
     const error = typeError('The reader has been released.');
     if (state.status !== 'readable') {
@@ -879,6 +897,352 @@
 
   defineInterface(ReadableStreamDefaultController, 'ReadableStreamDefaultController', undefined);
 
+  function attachReader(state, self, records) {
+    const closed = streamPromise();
+    const reader = { __proto__: null, stream: state, closed };
+    WeakMapSet(records, self, reader);
+    state.reader = reader;
+    if (state.status === 'closed') {
+      closed.resolve(undefined);
+    } else if (state.status === 'errored') {
+      closed.reject(state.reason);
+      observeRejection(closed.promise);
+    }
+  }
+
+  // Phase 10.8: byte queues and bring-your-own-buffer readers.
+  const byteControllers = new WeakMapCtor();
+  const byobReaders = new WeakMapCtor();
+  const byobRequests = new WeakMapCtor();
+  const moveBuffer = uncurryThis(ArrayBuffer.prototype.transferToFixedLength);
+  const streamArrayBuffer = ArrayBuffer;
+  const streamDataView = DataView;
+  const viewPrototype = ObjectGetPrototypeOf(Uint8ArrayCtor.prototype);
+  const typedLength = uncurryThis(ObjectGetOwnPropertyDescriptor(viewPrototype, 'byteLength').get);
+  const typedOffset = uncurryThis(ObjectGetOwnPropertyDescriptor(viewPrototype, 'byteOffset').get);
+  const typedKind = uncurryThis(ObjectGetOwnPropertyDescriptor(viewPrototype, SymbolToStringTag).get);
+  const setBytes = uncurryThis(viewPrototype.set);
+  const dataLength = uncurryThis(ObjectGetOwnPropertyDescriptor(DataView.prototype, 'byteLength').get);
+  const dataOffset = uncurryThis(ObjectGetOwnPropertyDescriptor(DataView.prototype, 'byteOffset').get);
+  const dataBuffer = uncurryThis(ObjectGetOwnPropertyDescriptor(DataView.prototype, 'buffer').get);
+  const byteViewKinds = {
+    __proto__: null, Uint8Array, Uint8ClampedArray, Int8Array, Uint16Array, Int16Array,
+    Uint32Array, Int32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array,
+    Float16Array: global.Float16Array,
+  };
+
+  function byteRange(view) {
+    const ctor = byteViewKinds[typedKind(view)];
+    if (ctor === undefined) {
+      return { __proto__: null, buffer: dataBuffer(view), offset: dataOffset(view),
+               length: dataLength(view), ctor: streamDataView, width: 1 };
+    }
+    return { __proto__: null, buffer: typedArrayBuffer(view), offset: typedOffset(view),
+             length: typedLength(view), ctor, width: ctor.BYTES_PER_ELEMENT };
+  }
+
+  function invalidateRequest(state) {
+    if (state.request !== undefined) {
+      WeakMapSet(byobRequests, state.request, null);
+      state.request = undefined;
+    }
+  }
+
+  function finishByteRead(state, done) {
+    const read = queueTake(state.reads);
+    const range = read.range;
+    invalidateRequest(state);
+    const value = done && !read.byob ? undefined
+      : new range.ctor(range.buffer, range.offset, read.filled / range.width);
+    read.resolve({ value, done });
+  }
+
+  function queueBytes(state, bytes) {
+    const size = typedLength(bytes);
+    queuePut(state.queue, { __proto__: null, value: bytes, size });
+    state.total += size;
+  }
+
+  function drainBytes(state) {
+    while (state.reads.length && state.queue.length) {
+      const read = state.reads[state.reads.first];
+      if (!read.byob) {
+        const item = queueTake(state.queue);
+        state.total -= item.size;
+        invalidateRequest(state);
+        queueTake(state.reads).resolve({ value: item.value, done: false });
+        continue;
+      }
+      const range = read.range;
+      let count = MathMin(state.total, range.length - read.filled);
+      const available = read.filled + count;
+      if (available >= read.minimum) {
+        count -= available % range.width;
+      }
+      const target = new Uint8ArrayCtor(range.buffer, range.offset, range.length);
+      while (count > 0) {
+        const item = state.queue[state.queue.first];
+        const size = MathMin(item.size, count);
+        const buffer = typedArrayBuffer(item.value);
+        const offset = typedOffset(item.value);
+        setBytes(target, new Uint8ArrayCtor(buffer, offset, size), read.filled);
+        read.filled += size;
+        state.total -= size;
+        count -= size;
+        item.size -= size;
+        if (item.size === 0) {
+          queueTake(state.queue);
+        } else {
+          item.value = new Uint8ArrayCtor(buffer, offset + size, item.size);
+        }
+      }
+      if (read.filled >= read.minimum) {
+        finishByteRead(state, false);
+      }
+    }
+    if (state.closing && !state.queue.length) {
+      while (state.reads.length) {
+        const read = state.reads[state.reads.first];
+        if (read.range === undefined) {
+          break;
+        }
+        if (read.filled % read.range.width !== 0) {
+          const error = typeError('The stream ended with an incomplete element.');
+          endReadable(state, true, error);
+          throw error;
+        }
+        if (state.request !== undefined) {
+          // A producer can acknowledge EOF by responding with zero bytes.
+          const record = WeakMapGet(byobRequests, state.request);
+          record.closed = true;
+          record.state = record.read = undefined;
+          state.request = undefined;
+          read.range.buffer = moveBuffer(read.range.buffer);
+        }
+        finishByteRead(state, read.filled === 0);
+      }
+      endReadable(state, false, undefined);
+    } else {
+      pullReadable(state);
+    }
+  }
+
+  function respondBytes(record, count, replacement) {
+    if (record === null || record === undefined) {
+      throw typeError('The BYOB request is no longer active.');
+    }
+    if (record.closed) {
+      if (count !== 0) {
+        throw typeError('Only a zero response is valid after close.');
+      }
+      WeakMapSet(byobRequests, record.request, null);
+      return;
+    }
+    const { state, read } = record;
+    const range = read.range;
+    if (!count) {
+      throw typeError('Expected a nonempty response.');
+    }
+    if (count > range.length - read.filled) {
+      throw rangeError('The response exceeds the available space.');
+    }
+    if (replacement !== undefined && (replacement.offset !== range.offset + read.filled ||
+        bufferLength(replacement.buffer) !== read.capacity)) {
+      throw rangeError('The replacement view does not match the request.');
+    }
+    range.buffer = moveBuffer(replacement === undefined ? range.buffer : replacement.buffer);
+    invalidateRequest(state);
+    read.filled += count;
+    if (read.filled >= read.minimum) {
+      const remainder = read.filled % range.width;
+      if (remainder) {
+        read.filled -= remainder;
+        const tail = new Uint8ArrayCtor(range.buffer, range.offset + read.filled, remainder);
+        queueBytes(state, new Uint8ArrayCtor(copyBufferSource(tail)));
+      }
+      finishByteRead(state, false);
+    }
+    drainBytes(state);
+  }
+
+  class ReadableStreamBYOBRequest {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get view() {
+      const record = WeakMapGet(byobRequests, this);
+      if (record === undefined) {
+        return notBranded('ReadableStreamBYOBRequest', 'view', this, arguments);
+      }
+      return record === null ? null : record.view;
+    }
+
+    respond(bytesWritten) {
+      const count = toEnforcedUnsignedLongLong(bytesWritten, 'respond');
+      respondBytes(WeakMapGet(byobRequests, this), count, undefined);
+    }
+
+    respondWithNewView(view) {
+      const replacement = byteRange(view);
+      respondBytes(WeakMapGet(byobRequests, this), replacement.length, replacement);
+    }
+  }
+
+  defineInterface(ReadableStreamBYOBRequest, 'ReadableStreamBYOBRequest', undefined);
+
+  class ReadableByteStreamController {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get desiredSize() {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined) {
+        return notBranded('ReadableByteStreamController', 'desiredSize', this, arguments);
+      }
+      return state.status === 'errored' ? null : state.status === 'closed' ? 0 : state.mark - state.total;
+    }
+
+    get byobRequest() {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined) {
+        return notBranded('ReadableByteStreamController', 'byobRequest', this, arguments);
+      }
+      const read = state.reads[state.reads.first];
+      if (read === undefined || read.range === undefined) {
+        return null;
+      }
+      if (state.request === undefined) {
+        const { buffer, offset, length } = read.range;
+        const view = new Uint8ArrayCtor(buffer, offset + read.filled, length - read.filled);
+        const request = platformObject(undefined, ReadableStreamBYOBRequest.prototype);
+        WeakMapSet(byobRequests, request, { __proto__: null, state, read, request, view, closed: false });
+        state.request = request;
+      }
+      return state.request;
+    }
+
+    close() {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined || state.status !== 'readable' || state.closing) {
+        throw typeError('The byte stream cannot be closed.');
+      }
+      state.closing = true;
+      drainBytes(state);
+    }
+
+    enqueue(chunk) {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined || state.status !== 'readable' || state.closing) {
+        throw typeError('The byte stream cannot accept chunks.');
+      }
+      const range = byteRange(chunk);
+      if (!range.length) {
+        throw typeError('Cannot enqueue an empty byte range.');
+      }
+      const bytes = new Uint8ArrayCtor(moveBuffer(range.buffer), range.offset, range.length);
+      if (state.request !== undefined) {
+        const target = state.reads[state.reads.first].range;
+        target.buffer = moveBuffer(target.buffer);
+        invalidateRequest(state);
+      }
+      queueBytes(state, bytes);
+      drainBytes(state);
+    }
+
+    error(reason = undefined) {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined) {
+        return notBranded('ReadableByteStreamController', 'error', this, arguments);
+      }
+      endReadable(state, true, reason);
+    }
+  }
+
+  defineInterface(ReadableByteStreamController, 'ReadableByteStreamController', undefined);
+
+  function readBytes(reader, view, options) {
+    return new PromiseCtor((resolve, reject) => {
+      const range = byteRange(view);
+      if (!range.length) {
+        throw typeError('Expected a nonempty buffer view.');
+      }
+      const dictionary = toDictionary(options, 'read');
+      const min = dictionary === undefined ? undefined : dictionary.min;
+      const count = min === undefined ? 1 : toEnforcedUnsignedLongLong(min, 'read');
+      if (!count) {
+        throw typeError('Minimum read size must be positive.');
+      }
+      if (count > range.length / range.width) {
+        throw rangeError('Minimum exceeds the view capacity.');
+      }
+      const state = reader.stream;
+      if (state === undefined) {
+        throw typeError('The reader has been released.');
+      }
+      if (state.status === 'errored') {
+        throw state.reason;
+      }
+      const capacity = bufferLength(range.buffer);
+      if (range.offset + range.length > capacity) {
+        throw typeError('The view is no longer valid.');
+      }
+      range.buffer = moveBuffer(range.buffer);
+      if (state.status === 'closed') {
+        resolve({ value: new range.ctor(range.buffer, range.offset, 0), done: true });
+        return;
+      }
+      queuePut(state.reads, {
+        __proto__: null, range, capacity, byob: true, minimum: count * range.width,
+        filled: 0, resolve, reject,
+      });
+      drainBytes(state);
+    });
+  }
+
+  class ReadableStreamBYOBReader {
+    constructor(stream) {
+      const state = WeakMapGet(readableStates, stream);
+      if (state === undefined || !state.bytes || state.reader !== undefined) {
+        throw typeError('Expected an unlocked readable byte stream.');
+      }
+      const self = platformObject(new.target, ReadableStreamBYOBReader.prototype);
+      attachReader(state, self, byobReaders);
+      return self;
+    }
+
+    get closed() {
+      const reader = WeakMapGet(byobReaders, this);
+      return reader === undefined ? rejectedStreamPromise(typeError('Invalid reader.')) : reader.closed.promise;
+    }
+
+    read(view, options = undefined) {
+      const reader = WeakMapGet(byobReaders, this);
+      return reader === undefined ? rejectedStreamPromise(typeError('Invalid reader.')) : readBytes(reader, view, options);
+    }
+
+    async cancel(reason = undefined) {
+      const reader = WeakMapGet(byobReaders, this);
+      if (reader === undefined || reader.stream === undefined) {
+        throw typeError('Expected an active reader.');
+      }
+      return cancelReadable(reader.stream, reason);
+    }
+
+    releaseLock() {
+      const reader = WeakMapGet(byobReaders, this);
+      if (reader === undefined) {
+        throw typeError('Invalid reader.');
+      }
+      releaseReader(reader);
+    }
+  }
+
+  defineInterface(ReadableStreamBYOBReader, 'ReadableStreamBYOBReader', undefined);
+  const enqueueByteChunk = uncurryThis(ReadableByteStreamController.prototype.enqueue);
+  const closeByteStream = uncurryThis(ReadableByteStreamController.prototype.close);
+
   class ReadableStreamDefaultReader {
     constructor(stream) {
       const state = WeakMapGet(readableStates, stream);
@@ -886,16 +1250,7 @@
         throw typeError('Expected an unlocked readable stream.');
       }
       const self = platformObject(new.target, ReadableStreamDefaultReader.prototype);
-      const closed = streamPromise();
-      const reader = { __proto__: null, stream: state, closed };
-      WeakMapSet(defaultReaders, self, reader);
-      state.reader = reader;
-      if (state.status === 'closed') {
-        closed.resolve(undefined);
-      } else if (state.status === 'errored') {
-        closed.reject(state.reason);
-        observeRejection(closed.promise);
-      }
+      attachReader(state, self, defaultReaders);
       return self;
     }
 
@@ -982,22 +1337,32 @@
   class ReadableStream {
     constructor(underlyingSource = undefined, strategy = undefined) {
       const source = toDictionary(underlyingSource, 'ReadableStream') ?? ObjectCreate(null);
+      const allocation = source.autoAllocateChunkSize;
+      const chunkSize = allocation === undefined ? undefined
+        : toEnforcedUnsignedLongLong(allocation, 'autoAllocateChunkSize');
       const cancel = streamCallback(source.cancel, 'cancel');
       const pull = streamCallback(source.pull, 'pull');
       const start = streamCallback(source.start, 'start');
-      if (source.type !== undefined) {
-        throw typeError('Only default readable streams are supported.');
+      const type = source.type;
+      const bytes = type !== undefined;
+      if (bytes && `${type}` !== 'bytes') {
+        throw typeError('Unknown readable stream type.');
       }
-      const { highWaterMark, size } = streamStrategy(strategy, 1);
+      const { highWaterMark, size } = streamStrategy(strategy, bytes ? 0 : 1);
+      if (bytes && (size !== undefined || chunkSize === 0)) {
+        throw rangeError('Invalid byte stream strategy or allocation size.');
+      }
       const self = platformObject(new.target, ReadableStream.prototype);
-      const controller = platformObject(undefined, ReadableStreamDefaultController.prototype);
+      const controller = platformObject(undefined, bytes ? ReadableByteStreamController.prototype
+                                                         : ReadableStreamDefaultController.prototype);
       const state = {
         __proto__: null, source, controller, cancel, pull, size, mark: highWaterMark,
+        bytes, allocate: bytes ? chunkSize : undefined, request: undefined,
         queue: streamQueue(), reads: streamQueue(), total: 0, reader: undefined,
         status: 'readable', started: false, closing: false, pulling: false, again: false,
       };
       WeakMapSet(readableStates, self, state);
-      WeakMapSet(defaultControllers, controller, state);
+      WeakMapSet(bytes ? byteControllers : defaultControllers, controller, state);
       startReadable(state, start === undefined ? undefined : ReflectApply(start, source, [controller]));
       return self;
     }
@@ -1013,8 +1378,12 @@
         return notBranded('ReadableStream', 'getReader', this, arguments);
       }
       const dictionary = toDictionary(options, 'getReader');
-      if (dictionary !== undefined && dictionary.mode !== undefined) {
-        throw typeError('Expected a default reader.');
+      const mode = dictionary === undefined ? undefined : dictionary.mode;
+      if (mode !== undefined) {
+        if (`${mode}` !== 'byob') {
+          throw typeError('Unknown reader mode.');
+        }
+        return new ReadableStreamBYOBReader(this);
       }
       return new ReadableStreamDefaultReader(this);
     }
@@ -1084,6 +1453,7 @@
         return notBranded('ReadableStream', 'tee', this, arguments);
       }
       const reader = WeakMapGet(defaultReaders, new ReadableStreamDefaultReader(this));
+      const bytes = reader.stream.bytes;
       const cancelled = [false, false];
       const reasons = [undefined, undefined];
       const branches = [undefined, undefined];
@@ -1100,9 +1470,9 @@
         for (let i = 0; i < 2; i++) {
           if (!cancelled[i]) {
             if (failed) {
-              endReadable(WeakMapGet(defaultControllers, branches[i]), true, reason);
+              endReadable(WeakMapGet(bytes ? byteControllers : defaultControllers, branches[i]), true, reason);
             } else {
-              closeReadable(branches[i]);
+              (bytes ? closeByteStream : closeReadable)(branches[i]);
             }
           }
         }
@@ -1130,7 +1500,15 @@
             again = false;
             for (let i = 0; i < 2; i++) {
               if (!cancelled[i]) {
-                enqueueReadable(branches[i], result.value);
+                if (bytes) {
+                  // The first transfer detaches its input. Give each branch
+                  // separate storage before transferring ownership.
+                  const chunk = i === 0 && !cancelled[1]
+                    ? new Uint8ArrayCtor(copyBufferSource(result.value)) : result.value;
+                  enqueueByteChunk(branches[i], chunk);
+                } else {
+                  enqueueReadable(branches[i], result.value);
+                }
               }
             }
           } while (again && !ended);
@@ -1144,6 +1522,7 @@
       function branch(index) {
         return new ReadableStream({
           __proto__: null,
+          type: bytes ? 'bytes' : undefined,
           start(controller) { branches[index] = controller; },
           pull,
           cancel(reason) {
@@ -1504,17 +1883,17 @@
         const length = TypedArrayByteLength(bytes);
         let offset = 0;
         return new ReadableStream({
-          __proto__: null,
+          __proto__: null, type: 'bytes',
           pull(controller) {
             if (offset < length) {
               const count = MathMin(65536, length - offset);
               const view = new Uint8ArrayCtor(TypedArrayBuffer(bytes),
                                               TypedArrayByteOffset(bytes) + offset, count);
               offset += count;
-              enqueueReadable(controller, copyBlobBytes(view));
+              enqueueByteChunk(controller, copyBlobBytes(view));
             }
             if (offset === length) {
-              closeReadable(controller);
+              closeByteStream(controller);
             }
           },
         });
@@ -3395,7 +3774,7 @@
   const writableSignal = uncurryThis(
     ObjectGetOwnPropertyDescriptor(AbortController.prototype, 'signal').get);
 
-  function writableRejected(reason) {
+  function rejectedStreamPromise(reason) {
     return new PromiseCtor((resolve, reject) => reject(reason));
   }
 
@@ -3571,7 +3950,7 @@
   function closeWritable(state) {
     if (state.closing !== undefined || state.status === 'closed' ||
         state.status === 'errored') {
-      return writableRejected(typeError('The stream cannot be closed.'));
+      return rejectedStreamPromise(typeError('The stream cannot be closed.'));
     }
     const request = streamPromise();
     state.closing = request;
@@ -3592,16 +3971,16 @@
     }
     // A size callback can release the writer or change the stream state.
     if (writer.stream !== state) {
-      return writableRejected(typeError('The writer has been released.'));
+      return rejectedStreamPromise(typeError('The writer has been released.'));
     }
     if (state.status === 'errored') {
-      return writableRejected(state.reason);
+      return rejectedStreamPromise(state.reason);
     }
     if (state.closing !== undefined || state.status === 'closed') {
-      return writableRejected(typeError('The stream cannot accept chunks.'));
+      return rejectedStreamPromise(typeError('The stream cannot accept chunks.'));
     }
     if (state.status === 'erroring') {
-      return writableRejected(state.reason);
+      return rejectedStreamPromise(state.reason);
     }
     const request = streamPromise();
     if (!streamIsFinite(size) || size < 0) {
@@ -3675,13 +4054,13 @@
     get closed() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined
-        ? writableRejected(typeError('Invalid writer.')) : writer.closed.promise;
+        ? rejectedStreamPromise(typeError('Invalid writer.')) : writer.closed.promise;
     }
 
     get ready() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined
-        ? writableRejected(typeError('Invalid writer.')) : writer.ready.promise;
+        ? rejectedStreamPromise(typeError('Invalid writer.')) : writer.ready.promise;
     }
 
     get desiredSize() {
@@ -3700,21 +4079,21 @@
     abort(reason = undefined) {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? writableRejected(typeError('Expected an active writer.'))
+        ? rejectedStreamPromise(typeError('Expected an active writer.'))
         : abortWritable(writer.stream, reason);
     }
 
     close() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? writableRejected(typeError('Expected an active writer.'))
+        ? rejectedStreamPromise(typeError('Expected an active writer.'))
         : closeWritable(writer.stream);
     }
 
     write(chunk = undefined) {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? writableRejected(typeError('Expected an active writer.'))
+        ? rejectedStreamPromise(typeError('Expected an active writer.'))
         : writeChunk(writer, chunk);
     }
 
@@ -3769,14 +4148,14 @@
     abort(reason = undefined) {
       const state = WeakMapGet(writableStates, this);
       return state === undefined || state.writer !== undefined
-        ? writableRejected(typeError('Expected an unlocked writable stream.'))
+        ? rejectedStreamPromise(typeError('Expected an unlocked writable stream.'))
         : abortWritable(state, reason);
     }
 
     close() {
       const state = WeakMapGet(writableStates, this);
       return state === undefined || state.writer !== undefined
-        ? writableRejected(typeError('Expected an unlocked writable stream.'))
+        ? rejectedStreamPromise(typeError('Expected an unlocked writable stream.'))
         : closeWritable(state);
     }
 

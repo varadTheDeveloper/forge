@@ -107,6 +107,9 @@ const char* const kWebApiGlobalNames[] = {
     "TransformStreamDefaultController",
     "TextEncoderStream",
     "TextDecoderStream",
+    "ReadableByteStreamController",
+    "ReadableStreamBYOBReader",
+    "ReadableStreamBYOBRequest",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);

@@ -152,3 +152,14 @@ const encodeAgain: Promise<void> = decodedUpload.pipeThrough(new TextEncoderStre
 
 const [firstCopy, secondCopy] = ReadableStream.from([1, 2, 3]).tee();
 const firstNumber: Promise<ReadableStreamReadResult<number>> = firstCopy.getReader().read();
+
+const byteSource = new ReadableStream({
+  type: "bytes",
+  pull(controller) {
+    controller.enqueue(new Uint8Array([1, 2]));
+    controller.close();
+  }
+});
+const into = byteSource.getReader({ mode: "byob" });
+const filledView: Promise<ReadableStreamBYOBReadResult<Uint16Array>> =
+  into.read(new Uint16Array(4), { min: 1 });

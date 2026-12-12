@@ -627,7 +627,7 @@ the queue. Cancellation discards it. Reader release rejects pending reads
 and preserves any unread chunks for the next reader.
 
 Blob.stream() supplies independent chunks up to 64 KiB from private storage.
-It currently supports default readers only. BYOB requires byte controllers.
+It supplies a byte stream for both default and BYOB readers.
 The standalone readable-stream suite runs under both Node and Forge.
 
 ### Writable, transform and text streams
@@ -642,3 +642,11 @@ Pipes lock both sides, forward errors and support AbortSignal and the three
 prevention options. Tee shares default chunks between two branch queues.
 The source receives both cancellation reasons in branch order. The from
 factory consumes synchronous and asynchronous iterators on demand.
+
+### Byte streams
+
+Byte controllers transfer the buffer behind an enqueued view. A BYOB
+reader transfers its destination, keeps the original view type and offset,
+and resolves on complete elements. The minimum read count is in elements.
+Unaligned tails remain queued. Byte tee branches have independent storage.
+The BYOB and stream lifecycle suites run with Node and the Windows build.

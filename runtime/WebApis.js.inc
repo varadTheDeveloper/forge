@@ -715,6 +715,7 @@ R"FORGEJS(    if (!(highWaterMark >= 0)) {
     if (state.status !== 'readable') {
       return;
     }
+    invalidateRequest(state);
     state.status = failed ? 'errored' : 'closed';
     state.reason = reason;
     state.queue = streamQueue();
@@ -799,7 +800,15 @@ R"FORGEJS(    if (!(highWaterMark >= 0)) {
         }
         resolve({ value: item.value, done: false });
       } else {
-        queuePut(state.reads, { __proto__: null, resolve, reject });
+        if (state.allocate !== undefined) {
+          const capacity = state.allocate;
+          const range = { __proto__: null, buffer: new streamArrayBuffer(capacity),
+                          offset: 0, length: capacity, width: 1, ctor: Uint8ArrayCtor };
+          queuePut(state.reads, { __proto__: null, range, capacity, byob: false,
+                                  minimum: 1, filled: 0, resolve, reject });
+        } else {
+          queuePut(state.reads, { __proto__: null, resolve, reject });
+        }
         pullReadable(state);
       }
     });
@@ -810,6 +819,15 @@ R"FORGEJS(    if (!(highWaterMark >= 0)) {
     if (state === undefined) {
       return;
     }
+    // A partially filled BYOB request belongs to the stream. Requeue
+    // those bytes when a reader releases its lock before meeting min.
+    const pending = state.reads[state.reads.first];
+    if (pending !== undefined && pending.filled > 0) {
+      const { buffer, offset } = pending.range;
+      const view = new Uint8ArrayCtor(buffer, offset, pending.filled);
+      queueBytes(state, new Uint8ArrayCtor(copyBufferSource(view)));
+    }
+    invalidateRequest(state);
     reader.stream = state.reader = undefined;
     const error = typeError('The reader has been released.');
     if (state.status !== 'readable') {
@@ -876,7 +894,8 @@ R"FORGEJS(    if (!(highWaterMark >= 0)) {
       pullReadable(state);
     }
 
-    error(reason = undefined) {
+)FORGEJS",
+R"FORGEJS(    error(reason = undefined) {
       const state = WeakMapGet(defaultControllers, this);
       if (state === undefined) {
         return notBranded('ReadableStreamDefaultController', 'error', this, arguments);
@@ -887,6 +906,353 @@ R"FORGEJS(    if (!(highWaterMark >= 0)) {
 
   defineInterface(ReadableStreamDefaultController, 'ReadableStreamDefaultController', undefined);
 
+  function attachReader(state, self, records) {
+    const closed = streamPromise();
+    const reader = { __proto__: null, stream: state, closed };
+    WeakMapSet(records, self, reader);
+    state.reader = reader;
+    if (state.status === 'closed') {
+      closed.resolve(undefined);
+    } else if (state.status === 'errored') {
+      closed.reject(state.reason);
+      observeRejection(closed.promise);
+    }
+  }
+
+  // Phase 10.8: byte queues and bring-your-own-buffer readers.
+  const byteControllers = new WeakMapCtor();
+  const byobReaders = new WeakMapCtor();
+  const byobRequests = new WeakMapCtor();
+  const moveBuffer = uncurryThis(ArrayBuffer.prototype.transferToFixedLength);
+  const streamArrayBuffer = ArrayBuffer;
+  const streamDataView = DataView;
+  const viewPrototype = ObjectGetPrototypeOf(Uint8ArrayCtor.prototype);
+  const typedLength = uncurryThis(ObjectGetOwnPropertyDescriptor(viewPrototype, 'byteLength').get);
+  const typedOffset = uncurryThis(ObjectGetOwnPropertyDescriptor(viewPrototype, 'byteOffset').get);
+  const typedKind = uncurryThis(ObjectGetOwnPropertyDescriptor(viewPrototype, SymbolToStringTag).get);
+  const setBytes = uncurryThis(viewPrototype.set);
+  const dataLength = uncurryThis(ObjectGetOwnPropertyDescriptor(DataView.prototype, 'byteLength').get);
+  const dataOffset = uncurryThis(ObjectGetOwnPropertyDescriptor(DataView.prototype, 'byteOffset').get);
+  const dataBuffer = uncurryThis(ObjectGetOwnPropertyDescriptor(DataView.prototype, 'buffer').get);
+  const byteViewKinds = {
+    __proto__: null, Uint8Array, Uint8ClampedArray, Int8Array, Uint16Array, Int16Array,
+    Uint32Array, Int32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array,
+    Float16Array: global.Float16Array,
+  };
+
+  function byteRange(view) {
+    const ctor = byteViewKinds[typedKind(view)];
+    if (ctor === undefined) {
+      return { __proto__: null, buffer: dataBuffer(view), offset: dataOffset(view),
+               length: dataLength(view), ctor: streamDataView, width: 1 };
+    }
+    return { __proto__: null, buffer: typedArrayBuffer(view), offset: typedOffset(view),
+             length: typedLength(view), ctor, width: ctor.BYTES_PER_ELEMENT };
+  }
+
+  function invalidateRequest(state) {
+    if (state.request !== undefined) {
+      WeakMapSet(byobRequests, state.request, null);
+      state.request = undefined;
+    }
+  }
+
+  function finishByteRead(state, done) {
+    const read = queueTake(state.reads);
+    const range = read.range;
+    invalidateRequest(state);
+    const value = done && !read.byob ? undefined
+      : new range.ctor(range.buffer, range.offset, read.filled / range.width);
+    read.resolve({ value, done });
+  }
+
+  function queueBytes(state, bytes) {
+    const size = typedLength(bytes);
+    queuePut(state.queue, { __proto__: null, value: bytes, size });
+    state.total += size;
+  }
+
+  function drainBytes(state) {
+    while (state.reads.length && state.queue.length) {
+      const read = state.reads[state.reads.first];
+      if (!read.byob) {
+        const item = queueTake(state.queue);
+        state.total -= item.size;
+        invalidateRequest(state);
+        queueTake(state.reads).resolve({ value: item.value, done: false });
+        continue;
+      }
+      const range = read.range;
+      let count = MathMin(state.total, range.length - read.filled);
+      const available = read.filled + count;
+      if (available >= read.minimum) {
+        count -= available % range.width;
+      }
+      const target = new Uint8ArrayCtor(range.buffer, range.offset, range.length);
+      while (count > 0) {
+        const item = state.queue[state.queue.first];
+        const size = MathMin(item.size, count);
+        const buffer = typedArrayBuffer(item.value);
+        const offset = typedOffset(item.value);
+        setBytes(target, new Uint8ArrayCtor(buffer, offset, size), read.filled);
+        read.filled += size;
+        state.total -= size;
+        count -= size;
+        item.size -= size;
+        if (item.size === 0) {
+          queueTake(state.queue);
+        } else {
+          item.value = new Uint8ArrayCtor(buffer, offset + size, item.size);
+        }
+      }
+      if (read.filled >= read.minimum) {
+        finishByteRead(state, false);
+      }
+    }
+    if (state.closing && !state.queue.length) {
+      while (state.reads.length) {
+        const read = state.reads[state.reads.first];
+        if (read.range === undefined) {
+          break;
+        }
+        if (read.filled % read.range.width !== 0) {
+          const error = typeError('The stream ended with an incomplete element.');
+          endReadable(state, true, error);
+          throw error;
+        }
+        if (state.request !== undefined) {
+          // A producer can acknowledge EOF by responding with zero bytes.
+          const record = WeakMapGet(byobRequests, state.request);
+          record.closed = true;
+          record.state = record.read = undefined;
+          state.request = undefined;
+          read.range.buffer = moveBuffer(read.range.buffer);
+        }
+        finishByteRead(state, read.filled === 0);
+      }
+      endReadable(state, false, undefined);
+    } else {
+      pullReadable(state);
+    }
+  }
+
+  function respondBytes(record, count, replacement) {
+    if (record === null || record === undefined) {
+      throw typeError('The BYOB request is no longer active.');
+    }
+    if (record.closed) {
+      if (count !== 0) {
+        throw typeError('Only a zero response is valid after close.');
+      }
+      WeakMapSet(byobRequests, record.request, null);
+      return;
+    }
+    const { state, read } = record;
+    const range = read.range;
+    if (!count) {
+      throw typeError('Expected a nonempty response.');
+    }
+    if (count > range.length - read.filled) {
+      throw rangeError('The response exceeds the available space.');
+    }
+    if (replacement !== undefined && (replacement.offset !== range.offset + read.filled ||
+        bufferLength(replacement.buffer) !== read.capacity)) {
+      throw rangeError('The replacement view does not match the request.');
+    }
+    range.buffer = moveBuffer(replacement === undefined ? range.buffer : replacement.buffer);
+    invalidateRequest(state);
+    read.filled += count;
+    if (read.filled >= read.minimum) {
+      const remainder = read.filled % range.width;
+      if (remainder) {
+        read.filled -= remainder;
+        const tail = new Uint8ArrayCtor(range.buffer, range.offset + read.filled, remainder);
+        queueBytes(state, new Uint8ArrayCtor(copyBufferSource(tail)));
+      }
+      finishByteRead(state, false);
+    }
+    drainBytes(state);
+  }
+
+  class ReadableStreamBYOBRequest {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get view() {
+      const record = WeakMapGet(byobRequests, this);
+      if (record === undefined) {
+        return notBranded('ReadableStreamBYOBRequest', 'view', this, arguments);
+      }
+      return record === null ? null : record.view;
+    }
+
+    respond(bytesWritten) {
+      const count = toEnforcedUnsignedLongLong(bytesWritten, 'respond');
+      respondBytes(WeakMapGet(byobRequests, this), count, undefined);
+    }
+
+    respondWithNewView(view) {
+      const replacement = byteRange(view);
+      respondBytes(WeakMapGet(byobRequests, this), replacement.length, replacement);
+    }
+  }
+
+  defineInterface(ReadableStreamBYOBRequest, 'ReadableStreamBYOBRequest', undefined);
+
+  class ReadableByteStreamController {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get desiredSize() {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined) {
+)FORGEJS",
+R"FORGEJS(        return notBranded('ReadableByteStreamController', 'desiredSize', this, arguments);
+      }
+      return state.status === 'errored' ? null : state.status === 'closed' ? 0 : state.mark - state.total;
+    }
+
+    get byobRequest() {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined) {
+        return notBranded('ReadableByteStreamController', 'byobRequest', this, arguments);
+      }
+      const read = state.reads[state.reads.first];
+      if (read === undefined || read.range === undefined) {
+        return null;
+      }
+      if (state.request === undefined) {
+        const { buffer, offset, length } = read.range;
+        const view = new Uint8ArrayCtor(buffer, offset + read.filled, length - read.filled);
+        const request = platformObject(undefined, ReadableStreamBYOBRequest.prototype);
+        WeakMapSet(byobRequests, request, { __proto__: null, state, read, request, view, closed: false });
+        state.request = request;
+      }
+      return state.request;
+    }
+
+    close() {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined || state.status !== 'readable' || state.closing) {
+        throw typeError('The byte stream cannot be closed.');
+      }
+      state.closing = true;
+      drainBytes(state);
+    }
+
+    enqueue(chunk) {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined || state.status !== 'readable' || state.closing) {
+        throw typeError('The byte stream cannot accept chunks.');
+      }
+      const range = byteRange(chunk);
+      if (!range.length) {
+        throw typeError('Cannot enqueue an empty byte range.');
+      }
+      const bytes = new Uint8ArrayCtor(moveBuffer(range.buffer), range.offset, range.length);
+      if (state.request !== undefined) {
+        const target = state.reads[state.reads.first].range;
+        target.buffer = moveBuffer(target.buffer);
+        invalidateRequest(state);
+      }
+      queueBytes(state, bytes);
+      drainBytes(state);
+    }
+
+    error(reason = undefined) {
+      const state = WeakMapGet(byteControllers, this);
+      if (state === undefined) {
+        return notBranded('ReadableByteStreamController', 'error', this, arguments);
+      }
+      endReadable(state, true, reason);
+    }
+  }
+
+  defineInterface(ReadableByteStreamController, 'ReadableByteStreamController', undefined);
+
+  function readBytes(reader, view, options) {
+    return new PromiseCtor((resolve, reject) => {
+      const range = byteRange(view);
+      if (!range.length) {
+        throw typeError('Expected a nonempty buffer view.');
+      }
+      const dictionary = toDictionary(options, 'read');
+      const min = dictionary === undefined ? undefined : dictionary.min;
+      const count = min === undefined ? 1 : toEnforcedUnsignedLongLong(min, 'read');
+      if (!count) {
+        throw typeError('Minimum read size must be positive.');
+      }
+      if (count > range.length / range.width) {
+        throw rangeError('Minimum exceeds the view capacity.');
+      }
+      const state = reader.stream;
+      if (state === undefined) {
+        throw typeError('The reader has been released.');
+      }
+      if (state.status === 'errored') {
+        throw state.reason;
+      }
+      const capacity = bufferLength(range.buffer);
+      if (range.offset + range.length > capacity) {
+        throw typeError('The view is no longer valid.');
+      }
+      range.buffer = moveBuffer(range.buffer);
+      if (state.status === 'closed') {
+        resolve({ value: new range.ctor(range.buffer, range.offset, 0), done: true });
+        return;
+      }
+      queuePut(state.reads, {
+        __proto__: null, range, capacity, byob: true, minimum: count * range.width,
+        filled: 0, resolve, reject,
+      });
+      drainBytes(state);
+    });
+  }
+
+  class ReadableStreamBYOBReader {
+    constructor(stream) {
+      const state = WeakMapGet(readableStates, stream);
+      if (state === undefined || !state.bytes || state.reader !== undefined) {
+        throw typeError('Expected an unlocked readable byte stream.');
+      }
+      const self = platformObject(new.target, ReadableStreamBYOBReader.prototype);
+      attachReader(state, self, byobReaders);
+      return self;
+    }
+
+    get closed() {
+      const reader = WeakMapGet(byobReaders, this);
+      return reader === undefined ? rejectedStreamPromise(typeError('Invalid reader.')) : reader.closed.promise;
+    }
+
+    read(view, options = undefined) {
+      const reader = WeakMapGet(byobReaders, this);
+      return reader === undefined ? rejectedStreamPromise(typeError('Invalid reader.')) : readBytes(reader, view, options);
+    }
+
+    async cancel(reason = undefined) {
+      const reader = WeakMapGet(byobReaders, this);
+      if (reader === undefined || reader.stream === undefined) {
+        throw typeError('Expected an active reader.');
+      }
+      return cancelReadable(reader.stream, reason);
+    }
+
+    releaseLock() {
+      const reader = WeakMapGet(byobReaders, this);
+      if (reader === undefined) {
+        throw typeError('Invalid reader.');
+      }
+      releaseReader(reader);
+    }
+  }
+
+  defineInterface(ReadableStreamBYOBReader, 'ReadableStreamBYOBReader', undefined);
+  const enqueueByteChunk = uncurryThis(ReadableByteStreamController.prototype.enqueue);
+  const closeByteStream = uncurryThis(ReadableByteStreamController.prototype.close);
+
   class ReadableStreamDefaultReader {
     constructor(stream) {
       const state = WeakMapGet(readableStates, stream);
@@ -894,17 +1260,7 @@ R"FORGEJS(    if (!(highWaterMark >= 0)) {
         throw typeError('Expected an unlocked readable stream.');
       }
       const self = platformObject(new.target, ReadableStreamDefaultReader.prototype);
-      const closed = streamPromise();
-      const reader = { __proto__: null, stream: state, closed };
-      WeakMapSet(defaultReaders, self, reader);
-      state.reader = reader;
-      if (state.status === 'closed') {
-)FORGEJS",
-R"FORGEJS(        closed.resolve(undefined);
-      } else if (state.status === 'errored') {
-        closed.reject(state.reason);
-        observeRejection(closed.promise);
-      }
+      attachReader(state, self, defaultReaders);
       return self;
     }
 
@@ -977,7 +1333,8 @@ R"FORGEJS(        closed.resolve(undefined);
     } finally {
       pending.resolve(undefined);
       if (state.pending === pending.promise) {
-        state.pending = undefined;
+)FORGEJS",
+R"FORGEJS(        state.pending = undefined;
       }
     }
   }
@@ -991,22 +1348,32 @@ R"FORGEJS(        closed.resolve(undefined);
   class ReadableStream {
     constructor(underlyingSource = undefined, strategy = undefined) {
       const source = toDictionary(underlyingSource, 'ReadableStream') ?? ObjectCreate(null);
+      const allocation = source.autoAllocateChunkSize;
+      const chunkSize = allocation === undefined ? undefined
+        : toEnforcedUnsignedLongLong(allocation, 'autoAllocateChunkSize');
       const cancel = streamCallback(source.cancel, 'cancel');
       const pull = streamCallback(source.pull, 'pull');
       const start = streamCallback(source.start, 'start');
-      if (source.type !== undefined) {
-        throw typeError('Only default readable streams are supported.');
+      const type = source.type;
+      const bytes = type !== undefined;
+      if (bytes && `${type}` !== 'bytes') {
+        throw typeError('Unknown readable stream type.');
       }
-      const { highWaterMark, size } = streamStrategy(strategy, 1);
+      const { highWaterMark, size } = streamStrategy(strategy, bytes ? 0 : 1);
+      if (bytes && (size !== undefined || chunkSize === 0)) {
+        throw rangeError('Invalid byte stream strategy or allocation size.');
+      }
       const self = platformObject(new.target, ReadableStream.prototype);
-      const controller = platformObject(undefined, ReadableStreamDefaultController.prototype);
+      const controller = platformObject(undefined, bytes ? ReadableByteStreamController.prototype
+                                                         : ReadableStreamDefaultController.prototype);
       const state = {
         __proto__: null, source, controller, cancel, pull, size, mark: highWaterMark,
+        bytes, allocate: bytes ? chunkSize : undefined, request: undefined,
         queue: streamQueue(), reads: streamQueue(), total: 0, reader: undefined,
         status: 'readable', started: false, closing: false, pulling: false, again: false,
       };
       WeakMapSet(readableStates, self, state);
-      WeakMapSet(defaultControllers, controller, state);
+      WeakMapSet(bytes ? byteControllers : defaultControllers, controller, state);
       startReadable(state, start === undefined ? undefined : ReflectApply(start, source, [controller]));
       return self;
     }
@@ -1022,8 +1389,12 @@ R"FORGEJS(        closed.resolve(undefined);
         return notBranded('ReadableStream', 'getReader', this, arguments);
       }
       const dictionary = toDictionary(options, 'getReader');
-      if (dictionary !== undefined && dictionary.mode !== undefined) {
-        throw typeError('Expected a default reader.');
+      const mode = dictionary === undefined ? undefined : dictionary.mode;
+      if (mode !== undefined) {
+        if (`${mode}` !== 'byob') {
+          throw typeError('Unknown reader mode.');
+        }
+        return new ReadableStreamBYOBReader(this);
       }
       return new ReadableStreamDefaultReader(this);
     }
@@ -1093,6 +1464,7 @@ R"FORGEJS(        closed.resolve(undefined);
         return notBranded('ReadableStream', 'tee', this, arguments);
       }
       const reader = WeakMapGet(defaultReaders, new ReadableStreamDefaultReader(this));
+      const bytes = reader.stream.bytes;
       const cancelled = [false, false];
       const reasons = [undefined, undefined];
       const branches = [undefined, undefined];
@@ -1109,9 +1481,9 @@ R"FORGEJS(        closed.resolve(undefined);
         for (let i = 0; i < 2; i++) {
           if (!cancelled[i]) {
             if (failed) {
-              endReadable(WeakMapGet(defaultControllers, branches[i]), true, reason);
+              endReadable(WeakMapGet(bytes ? byteControllers : defaultControllers, branches[i]), true, reason);
             } else {
-              closeReadable(branches[i]);
+              (bytes ? closeByteStream : closeReadable)(branches[i]);
             }
           }
         }
@@ -1136,11 +1508,18 @@ R"FORGEJS(        closed.resolve(undefined);
               return;
             }
             // Both default branches receive the very same chunk.
-)FORGEJS",
-R"FORGEJS(            again = false;
+            again = false;
             for (let i = 0; i < 2; i++) {
               if (!cancelled[i]) {
-                enqueueReadable(branches[i], result.value);
+                if (bytes) {
+                  // The first transfer detaches its input. Give each branch
+                  // separate storage before transferring ownership.
+                  const chunk = i === 0 && !cancelled[1]
+                    ? new Uint8ArrayCtor(copyBufferSource(result.value)) : result.value;
+                  enqueueByteChunk(branches[i], chunk);
+                } else {
+                  enqueueReadable(branches[i], result.value);
+                }
               }
             }
           } while (again && !ended);
@@ -1154,6 +1533,7 @@ R"FORGEJS(            again = false;
       function branch(index) {
         return new ReadableStream({
           __proto__: null,
+          type: bytes ? 'bytes' : undefined,
           start(controller) { branches[index] = controller; },
           pull,
           cancel(reason) {
@@ -1174,7 +1554,8 @@ R"FORGEJS(            again = false;
         try {
           await reader.closed.promise;
           if (!reading) {
-            finish(false);
+)FORGEJS",
+R"FORGEJS(            finish(false);
           }
         } catch (error) {
           finish(true, error);
@@ -1381,8 +1762,7 @@ R"FORGEJS(            again = false;
         throw typeError(`${where}: the parts argument is not an iterable object.`);
       }
 
-)FORGEJS",
-R"FORGEJS(      const parts = newList();
+      const parts = newList();
       for (const part of value) {
         listAppend(parts, convertBlobPart(part));
       }
@@ -1409,7 +1789,8 @@ R"FORGEJS(      const parts = newList();
         lastModified = value === undefined ? DateNow() : toBlobLongLong(value);
       }
 
-      return { __proto__: null, endings, type, lastModified };
+)FORGEJS",
+R"FORGEJS(      return { __proto__: null, endings, type, lastModified };
     }
 
     function processBlobParts(parts, endings) {
@@ -1515,17 +1896,17 @@ R"FORGEJS(      const parts = newList();
         const length = TypedArrayByteLength(bytes);
         let offset = 0;
         return new ReadableStream({
-          __proto__: null,
+          __proto__: null, type: 'bytes',
           pull(controller) {
             if (offset < length) {
               const count = MathMin(65536, length - offset);
               const view = new Uint8ArrayCtor(TypedArrayBuffer(bytes),
                                               TypedArrayByteOffset(bytes) + offset, count);
               offset += count;
-              enqueueReadable(controller, copyBlobBytes(view));
+              enqueueByteChunk(controller, copyBlobBytes(view));
             }
             if (offset === length) {
-              closeReadable(controller);
+              closeByteStream(controller);
             }
           },
         });
@@ -1623,8 +2004,7 @@ R"FORGEJS(      const parts = newList();
 
     const kFormDataKeys = 0;
     const kFormDataValues = 1;
-)FORGEJS",
-R"FORGEJS(    const kFormDataEntries = 2;
+    const kFormDataEntries = 2;
 
     // Recognize Blob and File objects from another compartment without
     // reading public properties. Only a fresh metadata record crosses the
@@ -1661,7 +2041,8 @@ R"FORGEJS(    const kFormDataEntries = 2;
           lastModified = file.lastModified;
         }
       } else if (isObject(value)) {
-        const result = { __proto__: null, value: undefined };
+)FORGEJS",
+R"FORGEJS(        const result = { __proto__: null, value: undefined };
         const args = { __proto__: null, length: 0 };
 
         if (forward('Blob.formDataMetadata', value, args, result)) {
@@ -1905,8 +2286,7 @@ R"FORGEJS(    const kFormDataEntries = 2;
       }
 
       has(name) {
-)FORGEJS",
-R"FORGEJS(        const list = WeakMapGet(formDataRecords, this);
+        const list = WeakMapGet(formDataRecords, this);
 
         if (list === undefined) {
           return notBranded('FormData', 'has', this, arguments);
@@ -1941,7 +2321,8 @@ R"FORGEJS(        const list = WeakMapGet(formDataRecords, this);
 
         return list === undefined
           ? notBranded('FormData', 'entries', this, arguments)
-          : newFormDataIterator(list, kFormDataEntries);
+)FORGEJS",
+R"FORGEJS(          : newFormDataIterator(list, kFormDataEntries);
       }
 
       keys() {
@@ -2153,8 +2534,7 @@ R"FORGEJS(        const list = WeakMapGet(formDataRecords, this);
     get cancelBubble() {
       const state = eventStateOf(this);
       return state !== undefined ? state.stopPropagation
-)FORGEJS",
-R"FORGEJS(                                 : notBranded('Event', 'cancelBubble', this, arguments);
+                                 : notBranded('Event', 'cancelBubble', this, arguments);
     }
 
     set cancelBubble(value) {
@@ -2192,7 +2572,8 @@ R"FORGEJS(                                 : notBranded('Event', 'cancelBubble',
 
     get returnValue() {
       const state = eventStateOf(this);
-      return state !== undefined ? !state.canceled : notBranded('Event', 'returnValue', this, arguments);
+)FORGEJS",
+R"FORGEJS(      return state !== undefined ? !state.canceled : notBranded('Event', 'returnValue', this, arguments);
     }
 
     set returnValue(value) {
@@ -2414,8 +2795,7 @@ R"FORGEJS(                                 : notBranded('Event', 'cancelBubble',
 
     get reason() {
       return PromiseRejectionEvent.#is(this) ? this.#reason
-)FORGEJS",
-R"FORGEJS(                                             : notBranded('PromiseRejectionEvent', 'reason', this, arguments);
+                                             : notBranded('PromiseRejectionEvent', 'reason', this, arguments);
     }
   }
 
@@ -2445,7 +2825,8 @@ R"FORGEJS(                                             : notBranded('PromiseReje
 
     for (let i = 0; i < list.length; i++) {
       if (list[i] !== skip) {
-        listAppend(copy, list[i]);
+)FORGEJS",
+R"FORGEJS(        listAppend(copy, list[i]);
       }
     }
 
@@ -2678,8 +3059,7 @@ R"FORGEJS(                                             : notBranded('PromiseReje
 
       requireArguments(arguments.length, 2, 'EventTarget.removeEventListener');
       type = `${type}`;
-)FORGEJS",
-R"FORGEJS(      callback = toListener(callback, 'EventTarget.removeEventListener');
+      callback = toListener(callback, 'EventTarget.removeEventListener');
       const flat = flattenOptions(options, false, 'EventTarget.removeEventListener');
       const list = MapGet(map, type);
 
@@ -2707,7 +3087,8 @@ R"FORGEJS(      callback = toListener(callback, 'EventTarget.removeEventListener
       }
 
       if (state.dispatching) {
-        throw new DOMException('EventTarget.dispatchEvent: the event is already being dispatched.',
+)FORGEJS",
+R"FORGEJS(        throw new DOMException('EventTarget.dispatchEvent: the event is already being dispatched.',
                                'InvalidStateError');
       }
 
@@ -2917,8 +3298,7 @@ R"FORGEJS(      callback = toListener(callback, 'EventTarget.removeEventListener
     return forward(`AbortSignal.~${member}`, signal, args, box) ? box.value : undefined;
   }
 
-)FORGEJS",
-R"FORGEJS(  // kNotASignal, kSignalNotAborted or kSignalAborted. A signal of another
+  // kNotASignal, kSignalNotAborted or kSignalAborted. A signal of another
   // compartment is a signal too: its own compartment answers.
   function signalStatus(value) {
     const state = signalStateOf(value);
@@ -2940,7 +3320,8 @@ R"FORGEJS(  // kNotASignal, kSignalNotAborted or kSignalAborted. A signal of ano
   // of this compartment or another, that is not aborted) is aborted.
   // `listener`: the listener record the algorithm removes, if any; an
   // algorithm whose listener is gone already may be dropped.
-  function signalFollow(signal, algorithm, listener) {
+)FORGEJS",
+R"FORGEJS(  function signalFollow(signal, algorithm, listener) {
     const state = signalStateOf(signal);
 
     if (state !== undefined) {
@@ -3183,8 +3564,7 @@ R"FORGEJS(  // kNotASignal, kSignalNotAborted or kSignalAborted. A signal of ano
       const result = ReflectApply(next, iterator, []);
 
       if (!isObject(result)) {
-)FORGEJS",
-R"FORGEJS(        throw typeError(`${where}: the iterator result is not an object.`);
+        throw typeError(`${where}: the iterator result is not an object.`);
       }
 
       if (result.done) {
@@ -3215,7 +3595,8 @@ R"FORGEJS(        throw typeError(`${where}: the iterator result is not an objec
   // there. The prototype chain is set below instead.
   // AbortSignal -> its internal record.
   const signalStates = new WeakMapCtor();
-  signalStateOf = (value) => WeakMapGet(signalStates, value);
+)FORGEJS",
+R"FORGEJS(  signalStateOf = (value) => WeakMapGet(signalStates, value);
 
   class AbortSignal {
     constructor(token = undefined) {
@@ -3413,7 +3794,7 @@ R"FORGEJS(        throw typeError(`${where}: the iterator result is not an objec
   const writableSignal = uncurryThis(
     ObjectGetOwnPropertyDescriptor(AbortController.prototype, 'signal').get);
 
-  function writableRejected(reason) {
+  function rejectedStreamPromise(reason) {
     return new PromiseCtor((resolve, reject) => reject(reason));
   }
 
@@ -3435,8 +3816,7 @@ R"FORGEJS(        throw typeError(`${where}: the iterator result is not an objec
   function updateWritableReady(state) {
     const writer = state.writer;
     if (writer === undefined || state.status !== 'writable') {
-)FORGEJS",
-R"FORGEJS(      return;
+      return;
     }
     if (state.closing !== undefined || state.mark > state.total) {
       if (!writer.ready.settled) {
@@ -3470,7 +3850,8 @@ R"FORGEJS(      return;
     }
     state.total = 0;
     const { abort, sink, abortRequest } = state;
-    state.abortRequest = undefined;
+)FORGEJS",
+R"FORGEJS(    state.abortRequest = undefined;
     clearWritableAlgorithms(state);
 
     if (abortRequest !== undefined) {
@@ -3590,7 +3971,7 @@ R"FORGEJS(      return;
   function closeWritable(state) {
     if (state.closing !== undefined || state.status === 'closed' ||
         state.status === 'errored') {
-      return writableRejected(typeError('The stream cannot be closed.'));
+      return rejectedStreamPromise(typeError('The stream cannot be closed.'));
     }
     const request = streamPromise();
     state.closing = request;
@@ -3611,16 +3992,16 @@ R"FORGEJS(      return;
     }
     // A size callback can release the writer or change the stream state.
     if (writer.stream !== state) {
-      return writableRejected(typeError('The writer has been released.'));
+      return rejectedStreamPromise(typeError('The writer has been released.'));
     }
     if (state.status === 'errored') {
-      return writableRejected(state.reason);
+      return rejectedStreamPromise(state.reason);
     }
     if (state.closing !== undefined || state.status === 'closed') {
-      return writableRejected(typeError('The stream cannot accept chunks.'));
+      return rejectedStreamPromise(typeError('The stream cannot accept chunks.'));
     }
     if (state.status === 'erroring') {
-      return writableRejected(state.reason);
+      return rejectedStreamPromise(state.reason);
     }
     const request = streamPromise();
     if (!streamIsFinite(size) || size < 0) {
@@ -3687,21 +4068,20 @@ R"FORGEJS(      return;
         if (state.status === 'errored') {
           rejectWriterPromise(writer, 'closed', state.reason);
         }
-)FORGEJS",
-R"FORGEJS(      }
+      }
       return self;
     }
 
     get closed() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined
-        ? writableRejected(typeError('Invalid writer.')) : writer.closed.promise;
+        ? rejectedStreamPromise(typeError('Invalid writer.')) : writer.closed.promise;
     }
 
     get ready() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined
-        ? writableRejected(typeError('Invalid writer.')) : writer.ready.promise;
+        ? rejectedStreamPromise(typeError('Invalid writer.')) : writer.ready.promise;
     }
 
     get desiredSize() {
@@ -3717,24 +4097,25 @@ R"FORGEJS(      }
         state.status === 'closed' ? 0 : null;
     }
 
-    abort(reason = undefined) {
+)FORGEJS",
+R"FORGEJS(    abort(reason = undefined) {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? writableRejected(typeError('Expected an active writer.'))
+        ? rejectedStreamPromise(typeError('Expected an active writer.'))
         : abortWritable(writer.stream, reason);
     }
 
     close() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? writableRejected(typeError('Expected an active writer.'))
+        ? rejectedStreamPromise(typeError('Expected an active writer.'))
         : closeWritable(writer.stream);
     }
 
     write(chunk = undefined) {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? writableRejected(typeError('Expected an active writer.'))
+        ? rejectedStreamPromise(typeError('Expected an active writer.'))
         : writeChunk(writer, chunk);
     }
 
@@ -3789,14 +4170,14 @@ R"FORGEJS(      }
     abort(reason = undefined) {
       const state = WeakMapGet(writableStates, this);
       return state === undefined || state.writer !== undefined
-        ? writableRejected(typeError('Expected an unlocked writable stream.'))
+        ? rejectedStreamPromise(typeError('Expected an unlocked writable stream.'))
         : abortWritable(state, reason);
     }
 
     close() {
       const state = WeakMapGet(writableStates, this);
       return state === undefined || state.writer !== undefined
-        ? writableRejected(typeError('Expected an unlocked writable stream.'))
+        ? rejectedStreamPromise(typeError('Expected an unlocked writable stream.'))
         : closeWritable(state);
     }
 
@@ -3915,8 +4296,7 @@ R"FORGEJS(      }
       errorTransform(state, error);
       request.reject(error);
     } finally {
-)FORGEJS",
-R"FORGEJS(      setTransformBackpressure(state, false);
+      setTransformBackpressure(state, false);
     }
   }
 
@@ -3944,7 +4324,8 @@ R"FORGEJS(      setTransformBackpressure(state, false);
 
     enqueue(chunk = undefined) {
       const state = WeakMapGet(transformControllers, this);
-      if (state === undefined) {
+)FORGEJS",
+R"FORGEJS(      if (state === undefined) {
         return notBranded('TransformStreamDefaultController', 'enqueue', this, arguments);
       }
       enqueueTransform(state, chunk);
@@ -4136,8 +4517,7 @@ R"FORGEJS(      setTransformBackpressure(state, false);
 
     async function observeEnd(promise, kind) {
       try {
-)FORGEJS",
-R"FORGEJS(        await promise;
+        await promise;
         if (kind === 'destination') {
           shutdown(kind, typeError('The destination closed before the source.'));
         } else if (!reading) {
@@ -4169,7 +4549,8 @@ R"FORGEJS(        await promise;
           writing = current.promise;
           reading = false;
           try {
-            await writeChunk(writer, result.value);
+)FORGEJS",
+R"FORGEJS(            await writeChunk(writer, result.value);
           } finally {
             current.resolve(undefined);
             writing = undefined;
@@ -4383,8 +4764,7 @@ R"FORGEJS(        await promise;
   function iteratorMethodOf(value, where) {
     const method = value[SymbolIterator];
 
-)FORGEJS",
-R"FORGEJS(    if (method !== undefined && method !== null && typeof method !== 'function') {
+    if (method !== undefined && method !== null && typeof method !== 'function') {
       throw typeError(`${where}: the value's Symbol.iterator is not a function.`);
     }
 
@@ -4418,7 +4798,8 @@ R"FORGEJS(    if (method !== undefined && method !== null && typeof method !== '
     return toObjectSequence(transfer, method, where);
   }
 
-  // The MessagePort records a serialization in progress transfers, and the
+)FORGEJS",
+R"FORGEJS(  // The MessagePort records a serialization in progress transfers, and the
   // ones a deserialization in progress adopts (WebApis.cpp calls
   // internals.transferPort and internals.adoptPort from the engine's
   // transfer callbacks, synchronously, inside nativeSerialize and
@@ -4634,8 +5015,7 @@ R"FORGEJS(    if (method !== undefined && method !== null && typeof method !== '
         throw typeError(`${where}: element ${items.length} of 'ports' is not a MessagePort.`);
       }
 
-)FORGEJS",
-R"FORGEJS(      listAppend(items, item);
+      listAppend(items, item);
     }
   }
 
@@ -4666,7 +5046,8 @@ R"FORGEJS(      listAppend(items, item);
   }
 
   function makePort(record) {
-    const port = createPlatformObject(MessagePort.prototype, kMessagePortObject);
+)FORGEJS",
+R"FORGEJS(    const port = createPlatformObject(MessagePort.prototype, kMessagePortObject);
     WeakMapSet(eventTargets, port, new MapCtor());
     WeakMapSet(portStates, port, record);
     record.port = port;
@@ -4899,8 +5280,7 @@ R"FORGEJS(      listAppend(items, item);
 
     get port1() {
       const ports = WeakMapGet(channelPorts, this);
-)FORGEJS",
-R"FORGEJS(      return ports !== undefined ? ports.port1 : notBranded('MessageChannel', 'port1', this, arguments);
+      return ports !== undefined ? ports.port1 : notBranded('MessageChannel', 'port1', this, arguments);
     }
 
     get port2() {
@@ -4925,7 +5305,8 @@ R"FORGEJS(      return ports !== undefined ? ports.port1 : notBranded('MessageCh
   const kUsername = 3;
   const kPassword = 4;
   const kHost = 5;
-  const kHostname = 6;
+)FORGEJS",
+R"FORGEJS(  const kHostname = 6;
   const kPort = 7;
   const kPathname = 8;
   const kSearch = 9;
@@ -5142,8 +5523,7 @@ R"FORGEJS(      return ports !== undefined ? ports.port1 : notBranded('MessageCh
 
     get searchParams() {
       const record = WeakMapGet(urlRecords, this);
-)FORGEJS",
-R"FORGEJS(      return record !== undefined ? record.params : notBranded('URL', 'searchParams', this, arguments);
+      return record !== undefined ? record.params : notBranded('URL', 'searchParams', this, arguments);
     }
 
     get hash() {
@@ -5173,7 +5553,8 @@ R"FORGEJS(      return record !== undefined ? record.params : notBranded('URL', 
       return notBranded('URL', `${member}=`, self, args);
     }
 
-    requireSetterArgument(args.length, `URL.${member}`);
+)FORGEJS",
+R"FORGEJS(    requireSetterArgument(args.length, `URL.${member}`);
     record.parts = urlSet(record.parts[kHref], setter, toUSVString(value));
     return undefined;
   }
@@ -5414,8 +5795,7 @@ R"FORGEJS(      return record !== undefined ? record.params : notBranded('URL', 
     }
 
     has(name, value = undefined) {
-)FORGEJS",
-R"FORGEJS(      const params = WeakMapGet(searchParamsRecords, this);
+      const params = WeakMapGet(searchParamsRecords, this);
 
       if (params === undefined) {
         return notBranded('URLSearchParams', 'has', this, arguments);
@@ -5449,7 +5829,8 @@ R"FORGEJS(      const params = WeakMapGet(searchParamsRecords, this);
       const kept = newList();
       let found = false;
 
-      for (let i = 0; i < params.list.length; i++) {
+)FORGEJS",
+R"FORGEJS(      for (let i = 0; i < params.list.length; i++) {
         const pair = params.list[i];
 
         if (pair.name !== name) {
@@ -5667,8 +6048,7 @@ R"FORGEJS(      const params = WeakMapGet(searchParamsRecords, this);
   const kTokenName = 3;
   const kTokenChar = 4;
   const kTokenEscapedChar = 5;
-)FORGEJS",
-R"FORGEJS(  const kTokenOtherModifier = 6;
+  const kTokenOtherModifier = 6;
   const kTokenAsterisk = 7;
   const kTokenEnd = 8;
   const kTokenInvalidChar = 9;
@@ -5700,7 +6080,8 @@ R"FORGEJS(  const kTokenOtherModifier = 6;
     };
 
     while (index < length) {
-      const cp = StringPrototypeCodePointAt(input, index);
+)FORGEJS",
+R"FORGEJS(      const cp = StringPrototypeCodePointAt(input, index);
       const next = index + codePointLength(cp);
 
       if (cp === 0x2A) {
@@ -5986,8 +6367,7 @@ R"FORGEJS(  const kTokenOtherModifier = 6;
         modifier = v === '?' ? kModifierOptional : v === '*' ? kModifierZeroOrMore : kModifierOneOrMore;
       }
 
-)FORGEJS",
-R"FORGEJS(      if (nameToken === null && regexpOrWildcardToken === null && modifier === kModifierNone) {
+      if (nameToken === null && regexpOrWildcardToken === null && modifier === kModifierNone) {
         pending += prefix;
         return;
       }
@@ -6023,7 +6403,8 @@ R"FORGEJS(      if (nameToken === null && regexpOrWildcardToken === null && modi
         regexpValue = '';
       } else if (regexpValue === kFullWildcardRegexp) {
         type = kPartFullWildcard;
-        regexpValue = '';
+)FORGEJS",
+R"FORGEJS(        regexpValue = '';
       }
 
       let name = '';
@@ -6231,8 +6612,7 @@ R"FORGEJS(      if (nameToken === null && regexpOrWildcardToken === null && modi
     let regexp;
 
     try {
-)FORGEJS",
-R"FORGEJS(      regexp = new RegExpCtor(generated.regexp, options.ignoreCase ? 'vi' : 'v');
+      regexp = new RegExpCtor(generated.regexp, options.ignoreCase ? 'vi' : 'v');
     } catch {
       throw typeError('URLPattern: a regular expression group of the pattern is not valid.');
     }
@@ -6271,7 +6651,8 @@ R"FORGEJS(      regexp = new RegExpCtor(generated.regexp, options.ignoreCase ? '
   const kStateHostname = 5;
   const kStatePort = 6;
   const kStatePathname = 7;
-  const kStateSearch = 8;
+)FORGEJS",
+R"FORGEJS(  const kStateSearch = 8;
   const kStateHash = 9;
   const kStateDone = 10;
   const kStateKeys = [undefined, 'protocol', undefined, 'username', 'password', 'hostname', 'port',
@@ -6477,8 +6858,7 @@ R"FORGEJS(      regexp = new RegExpCtor(generated.regexp, options.ignoreCase ? '
           }
           break;
 
-)FORGEJS",
-R"FORGEJS(        case kStatePathname:
+        case kStatePathname:
           if (isSearchPrefix()) {
             changeState(kStateSearch, 1);
           } else if (isNonSpecialPatternChar(tokenIndex, '#')) {
@@ -6517,7 +6897,8 @@ R"FORGEJS(        case kStatePathname:
     const dictionary = toDictionary(value, where);
     const init = { __proto__: null };
 
-    if (dictionary === undefined) {
+)FORGEJS",
+R"FORGEJS(    if (dictionary === undefined) {
       return init;
     }
 
@@ -6743,8 +7124,7 @@ R"FORGEJS(        case kStatePathname:
       processed.port = '';
     }
 
-)FORGEJS",
-R"FORGEJS(    const components = { __proto__: null };
+    const components = { __proto__: null };
     components.protocol = compileComponent(processed.protocol, (v) => canonicalize(kCanonProtocol, v),
                                            kDefaultOptions);
     components.username = compileComponent(processed.username, (v) => canonicalize(kCanonUsername, v),
@@ -6757,7 +7137,8 @@ R"FORGEJS(    const components = { __proto__: null };
     components.port = compileComponent(processed.port, (v) => canonicalize(kCanonPort, v, undefined),
                                        kDefaultOptions);
     const compileOptions = withIgnoreCase(kDefaultOptions, ignoreCase);
-    components.pathname = protocolMatchesSpecialScheme(components.protocol)
+)FORGEJS",
+R"FORGEJS(    components.pathname = protocolMatchesSpecialScheme(components.protocol)
       ? compileComponent(processed.pathname, (v) => canonicalize(kCanonPathname, v),
                          withIgnoreCase(kPathnameOptions, ignoreCase))
       : compileComponent(processed.pathname, (v) => canonicalize(kCanonOpaquePathname, v), compileOptions);
@@ -6957,8 +7338,7 @@ R"FORGEJS(    const components = { __proto__: null };
     }
 
     get port() {
-)FORGEJS",
-R"FORGEJS(      const c = WeakMapGet(urlPatterns, this);
+      const c = WeakMapGet(urlPatterns, this);
       return c !== undefined ? c.port.patternString : notBranded('URLPattern', 'port', this, arguments);
     }
 
@@ -6988,7 +7368,8 @@ R"FORGEJS(      const c = WeakMapGet(urlPatterns, this);
         if (c[kComponentNames[i]].hasRegExpGroups) {
           return true;
         }
-      }
+)FORGEJS",
+R"FORGEJS(      }
 
       return false;
     }
@@ -7191,8 +7572,7 @@ R"FORGEJS(      const c = WeakMapGet(urlPatterns, this);
 
   // The "convert a mark to a timestamp" steps.
   function markToTimestamp(mark, where) {
-)FORGEJS",
-R"FORGEJS(    if (typeof mark === 'string') {
+    if (typeof mark === 'string') {
       if (kTimingAttributes[mark] === true) {
         // "Convert a name to a timestamp": the global object is not a Window.
         throw typeError(`${where}: '${mark}' is a Navigation Timing name, which only a window has.`);
@@ -7224,7 +7604,8 @@ R"FORGEJS(    if (typeof mark === 'string') {
 
   // ---- PerformanceObserver ----
 
-  // The registered performance observers of this realm, each
+)FORGEJS",
+R"FORGEJS(  // The registered performance observers of this realm, each
   // { __proto__: null, observer, options (a list) }.
   const registeredObservers = newList();
   // PerformanceObserver -> { __proto__: null, callback, buffer, type
@@ -7445,8 +7826,7 @@ R"FORGEJS(    if (typeof mark === 'string') {
           }
         }
 
-)FORGEJS",
-R"FORGEJS(        if (!replaced) {
+        if (!replaced) {
           listAppend(registration.options, entry);
         }
       } else {
@@ -7478,7 +7858,8 @@ R"FORGEJS(        if (!replaced) {
 
       for (let i = 0; i < registeredObservers.length; i++) {
         if (registeredObservers[i].observer === this) {
-          for (let j = i; j + 1 < registeredObservers.length; j++) {
+)FORGEJS",
+R"FORGEJS(          for (let j = i; j + 1 < registeredObservers.length; j++) {
             registeredObservers[j] = registeredObservers[j + 1];
           }
 
@@ -7679,8 +8060,7 @@ R"FORGEJS(        if (!replaced) {
       } else if (hasOptions && options.end !== undefined) {
         endTime = markToTimestamp(options.end, where);
       } else if (hasOptions && options.start !== undefined && options.duration !== undefined) {
-)FORGEJS",
-R"FORGEJS(        endTime = markToTimestamp(options.start, where) + markToTimestamp(options.duration, where);
+        endTime = markToTimestamp(options.start, where) + markToTimestamp(options.duration, where);
       } else {
         endTime = now();
       }
@@ -7706,7 +8086,8 @@ R"FORGEJS(        endTime = markToTimestamp(options.start, where) + markToTimest
 
     clearMeasures(measureName = undefined) {
       if (this !== performanceObject) {
-        return notBranded('Performance', 'clearMeasures', this, arguments);
+)FORGEJS",
+R"FORGEJS(        return notBranded('Performance', 'clearMeasures', this, arguments);
       }
 
       clearUserTiming('measure', measureName === undefined ? undefined : `${measureName}`);
@@ -7918,8 +8299,7 @@ R"FORGEJS(        endTime = markToTimestamp(options.start, where) + markToTimest
       } else if (usage === 'decrypt') {
         decrypt = true;
       } else if (usage === 'deriveKey' ||
-)FORGEJS",
-R"FORGEJS(                 usage === 'deriveBits' || usage === 'wrapKey' || usage === 'unwrapKey') {
+                 usage === 'deriveBits' || usage === 'wrapKey' || usage === 'unwrapKey') {
         invalidUsage = true;
       } else {
         throw typeError('Invalid key usage.');
@@ -7945,7 +8325,8 @@ R"FORGEJS(                 usage === 'deriveBits' || usage === 'wrapKey' || usag
         length = bufferLength(bytes) * 8;
       }
       if (length !== 128 && length !== 192 && length !== 256) {
-        throw new DOMException('Invalid AES key length.', generating ? 'OperationError' : 'DataError');
+)FORGEJS",
+R"FORGEJS(        throw new DOMException('Invalid AES key length.', generating ? 'OperationError' : 'DataError');
       }
       const alg = `A${length}GCM`;
       if (jwk !== undefined && ((jwk.use !== undefined && jwk.use !== 'enc') ||
@@ -8113,8 +8494,7 @@ R"FORGEJS(                 usage === 'deriveBits' || usage === 'wrapKey' || usag
           throw typeError('SubtleCrypto.digest: data is not an ArrayBuffer or a view of one.');
         }
 
-)FORGEJS",
-R"FORGEJS(        const hash = normalizeDigestAlgorithm(algorithm);
+        const hash = normalizeDigestAlgorithm(algorithm);
         const digest = nativeDigest(hash, data);
 
         if (digest === null) {
@@ -8146,7 +8526,8 @@ R"FORGEJS(        const hash = normalizeDigestAlgorithm(algorithm);
     }
 
     sign(algorithm, key, data) {
-      if (this !== subtleObject) {
+)FORGEJS",
+R"FORGEJS(      if (this !== subtleObject) {
         return subtleNotBranded('sign', this, arguments);
       }
       return settleInTask(() => {
@@ -8344,8 +8725,7 @@ R"FORGEJS(        const hash = normalizeDigestAlgorithm(algorithm);
   // ------------------------------------------------------------------
 
   // `new ErrorEvent(...)` calls Event through `super()`, that is through
-)FORGEJS",
-R"FORGEJS(  // ErrorEvent's own prototype, which code in this realm can change. Forge's
+  // ErrorEvent's own prototype, which code in this realm can change. Forge's
   // own events are made with the original parent in place (no user code
   // runs while it is), so reporting an error never runs user code here.
   function makeInternalEvent(ctor, type, init) {
@@ -8373,7 +8753,8 @@ R"FORGEJS(  // ErrorEvent's own prototype, which code in this realm can change. 
   // Returns true if no listener cancelled it (the error is then fatal).
   internals.dispatchError = (error, message, filename, lineno, colno) => fireTrusted(
     makeInternalEvent(ErrorEvent, 'error', {
-      __proto__: null, cancelable: true, colno, error, filename, lineno, message,
+)FORGEJS",
+R"FORGEJS(      __proto__: null, cancelable: true, colno, error, filename, lineno, message,
     }));
 
   // HTML's "outstanding rejected promises": rejections whose

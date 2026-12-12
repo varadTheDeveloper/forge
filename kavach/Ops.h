@@ -164,7 +164,10 @@ bool OpAllows(
     X(TransformStream, "TransformStream", None) \
     X(TransformStreamDefaultController, "TransformStreamDefaultController", None) \
     X(TextEncoderStream, "TextEncoderStream", None) \
-    X(TextDecoderStream, "TextDecoderStream", None)
+    X(TextDecoderStream, "TextDecoderStream", None) \
+    X(ReadableByteStreamController, "ReadableByteStreamController", None) \
+    X(ReadableStreamBYOBReader, "ReadableStreamBYOBReader", None) \
+    X(ReadableStreamBYOBRequest, "ReadableStreamBYOBRequest", None)
 
 enum class Op : uint16_t
 {
