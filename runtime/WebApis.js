@@ -2383,6 +2383,322 @@
     defineInterface(FormData, 'FormData', undefined);
   }
 
+  // Fetch Standard: standalone Headers with no request or response guard.
+  {
+    const MapHas = uncurryThis(Map.prototype.has);
+    const MapForEach = uncurryThis(Map.prototype.forEach);
+    const ArraySort = uncurryThis(Array.prototype.sort);
+    const StringCtor = String;
+    const StringCharCodeAt = uncurryThis(String.prototype.charCodeAt);
+
+    const headersSlots = new WeakMapCtor();
+    const iteratorSlots = new WeakMapCtor();
+
+    function byteString(value) {
+      if (typeof value === "symbol")
+        throw typeError("Cannot convert a Symbol to a ByteString");
+      const string = StringCtor(value);
+      for (let i = 0; i < string.length; ++i) {
+        if (StringCharCodeAt(string, i) > 255)
+          throw typeError("Value is outside the ByteString range");
+      }
+      return string;
+    }
+
+    function tokenCharacter(c) {
+      return (c >= 48 && c <= 57) ||
+        (c >= 65 && c <= 90) ||
+        (c >= 97 && c <= 122) ||
+        c === 33 || c === 35 || c === 36 || c === 37 ||
+        c === 38 || c === 39 || c === 42 || c === 43 ||
+        c === 45 || c === 46 || c === 94 || c === 95 ||
+        c === 96 || c === 124 || c === 126;
+    }
+
+    function normalizeName(name) {
+      if (name.length === 0)
+        throw typeError("Invalid header name");
+      for (let i = 0; i < name.length; ++i) {
+        if (!tokenCharacter(StringCharCodeAt(name, i)))
+          throw typeError("Invalid header name");
+      }
+      return StringPrototypeToLowerCase(name);
+    }
+
+    function httpWhitespace(c) {
+      return c === 9 || c === 10 || c === 13 || c === 32;
+    }
+
+    function normalizeValue(value) {
+      let first = 0;
+      let last = value.length;
+      while (first < last && httpWhitespace(StringCharCodeAt(value, first)))
+        ++first;
+      while (last > first && httpWhitespace(StringCharCodeAt(value, last - 1)))
+        --last;
+      for (let i = first; i < last; ++i) {
+        const c = StringCharCodeAt(value, i);
+        if (c === 0 || c === 10 || c === 13)
+          throw typeError("Invalid header value");
+      }
+      return StringPrototypeSlice(value, first, last);
+    }
+
+    function storeHeader(state, rawName, rawValue, replace) {
+      const name = normalizeName(rawName);
+      const value = normalizeValue(rawValue);
+      let entry = MapGet(state.map, name);
+      if (replace || entry === undefined) {
+        entry = { combined: value, cookies: undefined };
+        if (name === "set-cookie") {
+          entry.cookies = newList();
+          listAppend(entry.cookies, value);
+        }
+        MapSet(state.map, name, entry);
+      } else {
+        entry.combined += ", " + value;
+        if (entry.cookies !== undefined)
+          listAppend(entry.cookies, value);
+      }
+      state.cache = undefined;
+    }
+
+    function convertHeaderPair(item) {
+      if (!isObject(item)) {
+        throw typeError('Header pair must be an iterable object.');
+      }
+      const method = item[SymbolIterator];
+      if (typeof method !== 'function') {
+        throw typeError('Header pair must be iterable.');
+      }
+      return iterateToList(item, method, 'Headers pair', byteString);
+    }
+
+    function convertInit(init) {
+      if (!isObject(init)) {
+        throw typeError('Headers initializer must be an object.');
+      }
+      const method = init[SymbolIterator];
+      if (method !== undefined && method !== null) {
+        if (typeof method !== 'function') {
+          throw typeError('Headers initializer is not iterable.');
+        }
+        return iterateToList(init, method, 'Headers', convertHeaderPair);
+      }
+
+      const pairs = newList();
+      const keys = ReflectOwnKeys(init);
+      for (let i = 0; i < keys.length; ++i) {
+        const key = keys[i];
+        const desc = ReflectGetOwnPropertyDescriptor(init, key);
+        if (desc !== undefined && desc.enumerable) {
+          listAppend(pairs, [byteString(key), byteString(init[key])]);
+        }
+      }
+      return pairs;
+    }
+
+    function compareNames(a, b) {
+      return a < b ? -1 : a > b ? 1 : 0;
+    }
+
+    // Reuse sorted rows until a mutation. Each iterator retains its own
+    // position and sees the new rows on its next step.
+    function sortedHeaders(state) {
+      if (state.cache !== undefined)
+        return state.cache;
+
+      const names = newList();
+      MapForEach(state.map, (_, name) => listAppend(names, name));
+      ArraySort(names, compareNames);
+
+      const rows = newList();
+      for (let i = 0; i < names.length; ++i) {
+        const name = names[i];
+        const entry = MapGet(state.map, name);
+        if (entry.cookies === undefined) {
+          listAppend(rows, [name, entry.combined]);
+        } else {
+          for (let j = 0; j < entry.cookies.length; ++j)
+            listAppend(rows, [name, entry.cookies[j]]);
+        }
+      }
+      state.cache = rows;
+      return rows;
+    }
+
+    const headersIteratorPrototype = ObjectCreate(IteratorPrototype);
+    ObjectDefineProperty(headersIteratorPrototype, "next", {
+      __proto__: null,
+      configurable: true,
+      writable: true,
+      value: {
+        next() {
+          const cursor = WeakMapGet(iteratorSlots, this);
+          if (cursor === undefined)
+            return notBranded('Headers Iterator', 'next', this, arguments);
+          // Web IDL pair iterators recheck the live list even after done.
+          const rows = sortedHeaders(cursor.state);
+          if (cursor.index < rows.length) {
+            const row = rows[cursor.index++];
+            const value = cursor.kind === 0 ? row[0] :
+              cursor.kind === 1 ? row[1] : [row[0], row[1]];
+            return { value, done: false };
+          }
+          return { value: undefined, done: true };
+        }
+      }.next
+    });
+    members['Headers Iterator.next'] = headersIteratorPrototype.next;
+    ObjectDefineProperty(headersIteratorPrototype, SymbolToStringTag, {
+      __proto__: null,
+      configurable: true,
+      value: "Headers Iterator"
+    });
+
+    function createIterator(state, kind) {
+      const iterator = platformObject(undefined, headersIteratorPrototype);
+      WeakMapSet(iteratorSlots, iterator, { state, kind, index: 0 });
+      return iterator;
+    }
+
+    class Headers {
+      constructor(init = undefined) {
+        const pairs = init === undefined ? undefined : convertInit(init);
+        const self = platformObject(new.target, Headers.prototype);
+        const state = { map: new MapCtor(), cache: undefined };
+        if (pairs !== undefined) {
+          for (let i = 0; i < pairs.length; ++i) {
+            const pair = pairs[i];
+            if (pair.length !== 2)
+              throw typeError("Header pair must contain exactly two items");
+            storeHeader(state, pair[0], pair[1], false);
+          }
+        }
+        WeakMapSet(headersSlots, self, state);
+        return self;
+      }
+
+      append(name, value) {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'append', this, arguments);
+        }
+        requireArguments(arguments.length, 2, "Headers.append");
+        storeHeader(state, byteString(name), byteString(value), false);
+      }
+
+      set(name, value) {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'set', this, arguments);
+        }
+        requireArguments(arguments.length, 2, "Headers.set");
+        storeHeader(state, byteString(name), byteString(value), true);
+      }
+
+      get(name) {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'get', this, arguments);
+        }
+        requireArguments(arguments.length, 1, "Headers.get");
+        const entry = MapGet(state.map, normalizeName(byteString(name)));
+        return entry === undefined ? null : entry.combined;
+      }
+
+      has(name) {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'has', this, arguments);
+        }
+        requireArguments(arguments.length, 1, "Headers.has");
+        return MapHas(state.map, normalizeName(byteString(name)));
+      }
+
+      delete(name) {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'delete', this, arguments);
+        }
+        requireArguments(arguments.length, 1, "Headers.delete");
+        if (MapDelete(state.map, normalizeName(byteString(name))))
+          state.cache = undefined;
+      }
+
+      getSetCookie() {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'getSetCookie', this, arguments);
+        }
+        const entry = MapGet(state.map, "set-cookie");
+        const result = [];
+        if (entry !== undefined) {
+          for (let i = 0; i < entry.cookies.length; ++i) {
+            ObjectDefineProperty(result, i, {
+              __proto__: null,
+              value: entry.cookies[i],
+              writable: true,
+              enumerable: true,
+              configurable: true
+            });
+          }
+        }
+        return result;
+      }
+
+      entries() {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'entries', this, arguments);
+        }
+        return createIterator(state, 2);
+      }
+
+      keys() {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'keys', this, arguments);
+        }
+        return createIterator(state, 0);
+      }
+
+      values() {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'values', this, arguments);
+        }
+        return createIterator(state, 1);
+      }
+
+      forEach(callback, thisArg = undefined) {
+        const state = WeakMapGet(headersSlots, this);
+        if (state === undefined) {
+          return notBranded('Headers', 'forEach', this, arguments);
+        }
+        requireArguments(arguments.length, 1, "Headers.forEach");
+        if (typeof callback !== "function")
+          throw typeError("Headers.forEach callback must be callable");
+        for (let i = 0; ; ++i) {
+          const rows = sortedHeaders(state);
+          if (i >= rows.length)
+            return;
+          ReflectApply(callback, thisArg, [rows[i][1], rows[i][0], this]);
+        }
+      }
+    }
+
+    ObjectDefineProperty(Headers.prototype, SymbolIterator, {
+      __proto__: null,
+      value: Headers.prototype.entries,
+      writable: true,
+      configurable: true
+    });
+
+    defineInterface(Headers, 'Headers', undefined);
+  }
+
+
 
   // ------------------------------------------------------------------
   // atob and btoa (HTML Standard)
@@ -5727,7 +6043,7 @@
 
   // The items of an iterable, read with the @@iterator method the caller
   // already looked up (WebIDL "create a sequence from an iterable").
-  function iterateToList(value, method, where) {
+  function iterateToList(value, method, where, convert = undefined) {
     const iterator = ReflectApply(method, value, []);
 
     if (!isObject(iterator)) {
@@ -5748,7 +6064,7 @@
         return items;
       }
 
-      listAppend(items, result.value);
+      listAppend(items, convert === undefined ? result.value : convert(result.value));
     }
   }
 

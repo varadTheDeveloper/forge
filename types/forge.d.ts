@@ -1112,6 +1112,23 @@ declare global {
     readonly lastModified: number;
   }
 
+  /** Standalone Fetch headers with case-insensitive names and sorted iteration. */
+  type HeadersInit = Iterable<readonly [string, string] | readonly string[]> | Record<string, string>;
+  class Headers {
+    constructor(init?: HeadersInit);
+    append(name: string, value: string): void;
+    delete(name: string): void;
+    get(name: string): string | null;
+    getSetCookie(): string[];
+    has(name: string): boolean;
+    set(name: string, value: string): void;
+    forEach(callback: (value: string, name: string, parent: Headers) => void, thisArg?: any): void;
+    entries(): IterableIterator<[string, string]>;
+    keys(): IterableIterator<string>;
+    values(): IterableIterator<string>;
+    [Symbol.iterator](): IterableIterator<[string, string]>;
+  }
+
   type FormDataEntryValue = File | string;
 
   /** An ordered list of name-value pairs. Names may repeat (Phase 10.7). */

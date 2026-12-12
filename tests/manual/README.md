@@ -47,3 +47,11 @@ repetitive and pseudorandom data around the native block boundaries.
 Run `node tests/manual/kdf-interop.mjs path/to/forge.exe` to compare
 640 HKDF and PBKDF2 cases with Node using public test inputs. The small
 iteration counts keep the tests quick and are for test use only.
+
+## Standalone Headers
+
+Run `node tests/manual/headers-interop.mjs path/to/forge.exe` for deterministic
+mutation, lookup and iteration comparisons. The separate Forge suite
+`tests/web-headers-edge.js` checks Web IDL enumerable record properties and
+Fetch's comma separator for header lookup. Node 24.11.1 includes a hidden
+record property and joins repeated Cookie values with a semicolon.

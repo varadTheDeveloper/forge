@@ -209,3 +209,8 @@ export function upload(blob) {
   form.append("file", blob, "package.txt");
   return form.get("file");
 }
+
+export function readHeaders(headers) {
+  Headers.prototype.append.call(headers, "X-Test", "package");
+  return new Headers(headers);
+}

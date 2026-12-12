@@ -114,6 +114,8 @@ const char* const kWebApiGlobalNames[] = {
     "ReadableStreamBYOBRequest",
     "CompressionStream",
     "DecompressionStream",
+    // Phase 11
+    "Headers",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);

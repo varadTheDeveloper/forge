@@ -167,3 +167,12 @@ const filledView: Promise<ReadableStreamBYOBReadResult<Uint16Array>> =
 const restored: ReadableStream<Uint8Array> = upload.stream()
   .pipeThrough(new CompressionStream("gzip"))
   .pipeThrough(new DecompressionStream("gzip"));
+
+const responseHeaders = new Headers({ "X-Test": "one" });
+const copiedHeaders = new Headers(responseHeaders);
+copiedHeaders.append("Set-Cookie", "a=1");
+const cookiesFromHeaders: string[] = copiedHeaders.getSetCookie();
+const headerPairs: [string, string][] = [...copiedHeaders];
+const headerValue: string | null = copiedHeaders.get("x-test");
+// @ts-expect-error Headers require a value to append
+copiedHeaders.append("x-test");

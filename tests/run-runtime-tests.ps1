@@ -332,6 +332,7 @@ $cases = @(
              "webby performance: number true true webby 1", "webby crypto: 4 36 true true",
              "web package mark in the app: from-webby mark 0", "web app mark in a package: from-app mark 0",
              "web package fills an app array: true", "web package digests app bytes: 32",
+             "package headers: app, package / app, package",
              "package upload: package.txt text/plain contents",
              "web package HMAC: true",
              "isolation done");
@@ -448,6 +449,10 @@ $cases = @(
      Has = @("blob-clone done:", " 0 failed"); Not = @("BLOB-CLONE FAIL", "Uncaught") },
   @{ Name = "key-clone (10.6.1)"; File = "web-key-clone.js"; Exit = 0; MaxSeconds = 30;
      Has = @("key-clone done:", " 0 failed"); Not = @("KEY-CLONE FAIL", "Uncaught") },
+  @{ Name = "headers (11)"; File = "web-headers.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("headers done:", " 0 failed"); Not = @("HEADERS FAIL", "Uncaught") },
+  @{ Name = "headers-edge (11)"; File = "web-headers-edge.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("headers-edge done:", " 0 failed"); Not = @("HEADERS-EDGE FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

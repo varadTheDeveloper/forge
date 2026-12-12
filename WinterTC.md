@@ -76,7 +76,7 @@ count 25 entries.
 | Web Crypto | `Crypto`, `CryptoKey`, `SubtleCrypto` | 🟡 Partial (Phase 10.6): `Crypto` in full; `SubtleCrypto.digest`; HMAC keys using SHA-1, SHA-256, SHA-384 or SHA-512 on Windows (Phase 10.6.1). AES-GCM supports 96-bit IVs and 96-128-bit tags in 8-bit increments. HKDF and PBKDF2 support raw base keys. AES-CBC uses PKCS#7 padding. AES-CTR supports 1 to 128 counter bits. AES-KW, GCM, CBC and CTR wrap and unwrap raw and JWK keys. Asymmetric algorithms remain pending. WPT: `getRandomValues.any.js`, `randomUUID.https.any.js` and every digest vector of `digest/` ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
 | High Resolution Time | `Performance` | ✅ Yes (Phase 10.6), with `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver` and `PerformanceObserverEntryList` (Performance Timeline, User Timing) |
 | WebIDL | `QuotaExceededError` | ✅ Yes (Phase 10.6) |
-| Fetch | `Headers`, `Request`, `Response` | ❌ No (Phase 11) |
+| Fetch | `Headers`, `Request`, `Response` | 🟡 Partial (Phase 11). Standalone Headers with live sorted iteration and separate Set-Cookie values. Request, Response and network fetch remain pending. |
 
 ## Planned documented deviations
 

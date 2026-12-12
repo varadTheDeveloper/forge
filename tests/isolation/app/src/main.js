@@ -204,6 +204,11 @@ log("web package digests app bytes: " + await webby.digestHere(new Uint8Array([1
 
 log("web package HMAC: " + await webby.authenticate(new Uint8Array([1, 2, 3])));
 
+const appHeaders = new Headers({ "X-Test": "app" });
+const packageHeaders = webby.readHeaders(appHeaders);
+log("package headers: " + Headers.prototype.get.call(packageHeaders, "x-test") +
+    " / " + appHeaders.get("X-Test"));
+
 const packageUpload = webby.upload(new Blob(["contents"], { type: "text/plain" }));
 log("package upload: " + packageUpload.name + " " + packageUpload.type + " " +
     await new Blob([packageUpload]).text());
