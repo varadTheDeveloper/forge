@@ -432,6 +432,12 @@ $cases = @(
      Has = @("compression done:", " 0 failed"); Not = @("COMPRESSION FAIL", "Uncaught") },
   @{ Name = "kdf (10.6.1)"; File = "web-kdf.js"; Exit = 0; MaxSeconds = 30;
      Has = @("kdf done:", " 0 failed"); Not = @("KDF FAIL", "Uncaught") },
+  @{ Name = "cbc (10.6.1)"; File = "web-cbc.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("cbc done:", " 0 failed"); Not = @("CBC FAIL", "Uncaught") },
+  @{ Name = "ctr (10.6.1)"; File = "web-ctr.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("ctr done:", " 0 failed"); Not = @("CTR FAIL", "Uncaught") },
+  @{ Name = "modes (10.6.1)"; File = "web-modes.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("modes done:", " 0 failed"); Not = @("MODES FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

@@ -136,6 +136,7 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
     openCompression,
     compressionStep,
     aesGcm: nativeAesGcm,
+    aesBlocks: nativeAesBlocks,
   } = natives;
 
   // makeError kinds. The stack of an error made by makeError starts at the
@@ -8321,8 +8322,11 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
     if (name.length === 6 && StringPrototypeToLowerCase(name) === 'pbkdf2') {
       return 'PBKDF2';
     }
-    if (name.length === 7 && StringPrototypeToLowerCase(name) === 'aes-gcm') {
-      return 'AES-GCM';
+    if (name.length === 7) {
+      const lower = StringPrototypeToLowerCase(name);
+      if (lower === 'aes-gcm') return 'AES-GCM';
+      if (lower === 'aes-cbc') return 'AES-CBC';
+      if (lower === 'aes-ctr') return 'AES-CTR';
     }
     if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hmac') {
       return 'HMAC';
@@ -8434,7 +8438,7 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
       return key;
     }
     invalidUsage = invalidUsage || deriveKey || deriveBits;
-    if (name === 'AES-GCM') {
+    if (name === 'AES-GCM' || name === 'AES-CBC' || name === 'AES-CTR') {
       if (invalidUsage || sign || verify || (!encrypt && !decrypt)) {
         throw new DOMException('Expected encrypt or decrypt usage.', 'SyntaxError');
       }
@@ -8450,7 +8454,7 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
       if (length !== 128 && length !== 192 && length !== 256) {
         throw new DOMException('Invalid AES key length.', generating ? 'OperationError' : 'DataError');
       }
-      const alg = `A${length}GCM`;
+      const alg = `A${length}${StringPrototypeSlice(name, 4)}`;
       if (jwk !== undefined && ((jwk.use !== undefined && jwk.use !== 'enc') ||
           (jwk.alg !== undefined && jwk.alg !== alg) || (jwk.ext !== undefined && !jwk.ext && extractable) ||
           (jwk.allowed !== undefined && ((encrypt && !jwk.allowed.encrypt) || (decrypt && !jwk.allowed.decrypt))))) {
@@ -8464,8 +8468,8 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
       }
       const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
       WeakMapSet(cryptoKeys, key, {
-        __proto__: null, bytes, alg, encrypt, decrypt, type: 'secret', extractable: !!extractable,
-        algorithm: { name: 'AES-GCM', length },
+        __proto__: null, bytes, alg, name, encrypt, decrypt, type: 'secret', extractable: !!extractable,
+        algorithm: { name, length },
         usages: ObjectFreeze(aesUsages(encrypt, decrypt)),
       });
       return key;
@@ -8512,11 +8516,11 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
     }
 
     const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
-    WeakMapSet(cryptoKeys, key, {
+)FORGEJS",
+R"FORGEJS(    WeakMapSet(cryptoKeys, key, {
       __proto__: null, bytes, hash, sign, verify, type: 'secret', extractable: !!extractable,
       algorithm: { name: 'HMAC', hash: { name: digestNames[hash] }, length },
-)FORGEJS",
-R"FORGEJS(      usages: ObjectFreeze(hmacUsages(sign, verify)),
+      usages: ObjectFreeze(hmacUsages(sign, verify)),
     });
     return key;
   }
@@ -8555,7 +8559,7 @@ R"FORGEJS(      usages: ObjectFreeze(hmacUsages(sign, verify)),
         const bits = target.length;
         length = bits === undefined ? (id < 2 ? 512 : 1024) : MathTrunc(+bits);
         params.length = length;
-      } else if (type === 'AES-GCM') {
+      } else if (type === 'AES-GCM' || type === 'AES-CBC' || type === 'AES-CTR') {
         length = MathTrunc(+target.length);
         if (length !== 128 && length !== 192 && length !== 256) {
           throw new DOMException('Invalid derived AES key length.', 'OperationError');
@@ -8596,7 +8600,30 @@ R"FORGEJS(      usages: ObjectFreeze(hmacUsages(sign, verify)),
     if (record === undefined || !isBufferSource(data)) {
       throw typeError('Expected a CryptoKey and a buffer source.');
     }
-    if (secretAlgorithm(algorithm) !== 'AES-GCM') {
+    const name = secretAlgorithm(algorithm);
+    if (name === 'AES-CBC' || name === 'AES-CTR') {
+      const ctr = name === 'AES-CTR';
+      const vector = ctr ? algorithm.counter : algorithm.iv;
+      if (!isBufferSource(vector)) {
+        throw typeError('Expected an AES initialization vector or counter.');
+      }
+      const bits = ctr ? MathTrunc(+algorithm.length) : 0;
+      if (!(bits >= 0 && bits <= 255)) {
+        throw typeError('Invalid counter length.');
+      }
+      if (record.name !== name || !record[operation]) {
+        throw new DOMException('Incompatible AES key.', 'InvalidAccessError');
+      }
+      if (ctr && (!bits || bits > 128)) {
+        throw new DOMException('Invalid counter length.', 'OperationError');
+      }
+      const result = nativeAesBlocks(operation === 'decrypt', bits, record.bytes, vector, data);
+      if (result === null) {
+        throw new DOMException('AES operation failed.', 'OperationError');
+      }
+      return result[1] === bufferLength(result[0]) ? result[0] : moveBuffer(result[0], result[1]);
+    }
+    if (name !== 'AES-GCM') {
       throw new DOMException('Unsupported cipher.', 'NotSupportedError');
     }
     const aad = algorithm.additionalData;
@@ -8609,7 +8636,7 @@ R"FORGEJS(      usages: ObjectFreeze(hmacUsages(sign, verify)),
     if (!(bits >= 0 && bits <= 255)) {
       throw typeError('Invalid tag length.');
     }
-    if (!record[operation]) {
+    if (record.name !== name || !record[operation]) {
       throw new DOMException('Key usage disallows this operation.', 'InvalidAccessError');
     }
     if (bits < 96 || bits > 128 || bits % 8 !== 0) {
@@ -8679,7 +8706,8 @@ R"FORGEJS(      usages: ObjectFreeze(hmacUsages(sign, verify)),
         // normalize (which can run user code), then copy the bytes.
         if (!isBufferSource(data)) {
           throw typeError('SubtleCrypto.digest: data is not an ArrayBuffer or a view of one.');
-        }
+)FORGEJS",
+R"FORGEJS(        }
 
         const hash = normalizeDigestAlgorithm(algorithm);
         const digest = nativeDigest(hash, data);
@@ -8723,8 +8751,7 @@ R"FORGEJS(      usages: ObjectFreeze(hmacUsages(sign, verify)),
     }
 
     verify(algorithm, key, signature, data) {
-)FORGEJS",
-R"FORGEJS(      if (this !== subtleObject) {
+      if (this !== subtleObject) {
         return subtleNotBranded('verify', this, arguments);
       }
       return settleInTask(() => {
@@ -8914,7 +8941,8 @@ R"FORGEJS(      if (this !== subtleObject) {
   const performanceAttributeNames = ['performance', 'crypto'];
 
   for (let i = 0; i < performanceAttributeNames.length; i++) {
-    const desc = ObjectGetOwnPropertyDescriptor(performanceAttributes, performanceAttributeNames[i]);
+)FORGEJS",
+R"FORGEJS(    const desc = ObjectGetOwnPropertyDescriptor(performanceAttributes, performanceAttributeNames[i]);
     ObjectDefineProperty(global, performanceAttributeNames[i], {
       get: desc.get, set: desc.set, enumerable: true, configurable: true,
     });
@@ -8948,8 +8976,7 @@ R"FORGEJS(      if (this !== subtleObject) {
   function fireTrusted(event) {
     const state = eventStateOf(event);
     state.isTrusted = true;
-)FORGEJS",
-R"FORGEJS(    return dispatch(global, targetListeners(global), event, state);
+    return dispatch(global, targetListeners(global), event, state);
   }
 
   // Returns true if no listener cancelled it (the error is then fatal).

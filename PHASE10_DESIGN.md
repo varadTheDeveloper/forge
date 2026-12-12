@@ -19,7 +19,7 @@ an entry is Ã¢Å“â€¦ only when tests cover it).
 | 10.5 | `URL`, `URLSearchParams` | Section 8. A WHATWG URL parser in portable C++ with IDNA from Forge's own Unicode tables, unit-tested and fuzzed like `runtime/Encoding`, and checked against WPT's URL data. |
 | 10.5.2 | `URLPattern` | Section 9. The pattern compiler in `WebApis.js`, canonicalization through the 10.5 parser. |
 | 10.6 | `performance` (`now`, `timeOrigin`, marks, measures, `PerformanceObserver`), `crypto` (`getRandomValues`, `randomUUID`, `subtle.digest`), `QuotaExceededError` | Section 10. `performance.now()` is coarsened to 0.1 ms (Spectre). Randomness and digests on Windows CNG (BCrypt), never a JS implementation. |
-| 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | Section 11 covers HMAC on CNG. AES-GCM is available on Windows. HKDF and PBKDF2 run on the worker pool. Other AES modes remain pending. |
+| 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | Section 11 covers HMAC on CNG. AES-GCM is available on Windows. HKDF and PBKDF2 run on the worker pool. AES-CBC and AES-CTR are supported. AES-KW remains pending. |
 | 10.6.2 | `SubtleCrypto`: ECDSA, ECDH, RSA (OAEP, PSS, PKCS1 v1.5), Ed25519, X25519; SPKI and PKCS8 keys | On CNG. |
 | 10.7 | `Blob`, `File`, `FormData` | In-memory operations in section 12. |
 | 10.8 | Streams (13 interfaces), `TextEncoderStream`, `TextDecoderStream`, `CompressionStream`, `DecompressionStream` | Compression uses zlib from the pinned engine. See section 13. |

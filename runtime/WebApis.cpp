@@ -2070,6 +2070,66 @@ bool NativeGenerateKeyBytes(JSContext* cx, unsigned argc, JS::Value* vp)
     return true;
 }
 
+// AES-CBC (counterBits == 0) or AES-CTR. CBC decryption returns the
+// unpadded length separately so JS can trim its private output buffer.
+bool NativeAesBlocks(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    if (argc != 5 || !args[0].isBoolean() || !args[1].isInt32() ||
+        args[1].toInt32() < 0 || args[1].toInt32() > 128 ||
+        !args[2].isObject() || !args[3].isObject() || !args[4].isObject())
+    {
+        return Misuse(cx, "aesBlocks");
+    }
+    const bool decrypt = args[0].toBoolean();
+    const unsigned bits = static_cast<unsigned>(args[1].toInt32());
+    const u8* data = nullptr;
+    Size length = 0;
+    if (!BufferSourceBytes(&args[4].toObject(), &data, &length) || length > 0xFFFFFFEFu)
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    const Size capacity = bits || decrypt ? length : length + (16 - length % 16);
+    JS::RootedObject result(cx, JS::NewArrayBuffer(cx, capacity));
+    if (!result)
+    {
+        return false;
+    }
+
+    Size written = 0;
+    {
+        JS::AutoCheckCannotGC nogc;
+        const u8* key = nullptr;
+        const u8* iv = nullptr;
+        Size keyLength = 0;
+        Size ivLength = 0;
+        bool shared = false;
+        u8* output = JS::GetArrayBufferData(result, &shared, nogc);
+        if (!BufferSourceBytes(&args[2].toObject(), &key, &keyLength) ||
+            !BufferSourceBytes(&args[3].toObject(), &iv, &ivLength) ||
+            !BufferSourceBytes(&args[4].toObject(), &data, &length) ||
+            !crypto::AesBlocks(decrypt, bits, key, keyLength, iv, ivLength, data, length,
+                               output, capacity, written))
+        {
+            args.rval().setNull();
+            return true;
+        }
+    }
+
+    JS::RootedValueArray<2> pair(cx);
+    pair[0].setObject(*result);
+    pair[1].setNumber(static_cast<double>(written));
+    JSObject* values = JS::NewArrayObject(cx, pair);
+    if (!values)
+    {
+        return false;
+    }
+    args.rval().setObject(*values);
+    return true;
+}
+
 // aesGcm(decrypt, key, iv, additionalData, data, tagBytes). Only publish
 // the result after CNG authenticates it. No JS pointers survive allocation.
 bool NativeAesGcm(JSContext* cx, unsigned argc, JS::Value* vp)
@@ -2533,6 +2593,7 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("digest", NativeDigest, 2, 0),
     JS_FN("copyBufferSource", NativeCopyBufferSource, 1, 0),
     JS_FN("generateKeyBytes", NativeGenerateKeyBytes, 1, 0),
+    JS_FN("aesBlocks", NativeAesBlocks, 5, 0),
     JS_FN("aesGcm", NativeAesGcm, 6, 0),
     JS_FN("openCompression", NativeOpenCompression, 2, 0),
     JS_FN("compressionStep", NativeCompressionStep, 4, 0),

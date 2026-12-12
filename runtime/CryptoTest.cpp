@@ -102,6 +102,24 @@ void TestHmac()
     Check(!Hmac(Hash::Sha256, nullptr, 1, message, 8, tag), "missing HMAC key is refused");
 }
 
+void TestAesBlocks()
+{
+    const u8 key[16] = {};
+    const u8 iv[16] = {};
+    const u8 data[33] = {};
+    u8 out[48] = {};
+    Size written = 0;
+    Check(AesBlocks(false, 128, key, 16, iv, 16, data, 16, out, 16, written) &&
+          written == 16 && Hex(out, 16, "66e94bd4ef8a2c3b884cfa59ca342b2e"), "CTR zero block");
+    Check(!AesBlocks(false, 1, key, 16, iv, 16, data, 33, out, 33, written), "CTR counter exhausted");
+    Check(AesBlocks(false, 0, key, 16, iv, 16, nullptr, 0, out, 16, written) &&
+          written == 16, "CBC empty input pads one block");
+    u8 decoded[16] = {};
+    Check(AesBlocks(true, 0, key, 16, iv, 16, out, 16, decoded, 16, written) &&
+          written == 0, "CBC strips full block of padding");
+    Check(!AesBlocks(true, 0, key, 16, iv, 15, out, 16, decoded, 16, written), "CBC rejects short IV");
+}
+
 void TestAesGcm()
 {
     // GCM known answers for an all-zero AES-128 key and 96-bit nonce.
@@ -183,6 +201,7 @@ int main()
     TestRandom();
 
 #if defined(_WIN32)
+    TestAesBlocks();
     TestAesGcm();
     TestDerivation();
     TestDigests();

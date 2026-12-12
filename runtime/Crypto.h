@@ -52,6 +52,17 @@ bool Hmac(Hash hash, const forge::core::u8* key, forge::core::Size keyLength,
           const forge::core::u8* data, forge::core::Size count,
           forge::core::u8* out) noexcept;
 
+/// AES-CBC with PKCS#7 padding when counterBits is zero, AES-CTR otherwise.
+/// CBC encryption needs space through the next full block. Other operations
+/// use inputLength bytes of storage. Only written bytes may be published.
+[[nodiscard]]
+bool AesBlocks(bool decrypt, unsigned counterBits,
+               const forge::core::u8* key, forge::core::Size keyLength,
+               const forge::core::u8* iv, forge::core::Size ivLength,
+               const forge::core::u8* input, forge::core::Size inputLength,
+               forge::core::u8* output, forge::core::Size capacity,
+               forge::core::Size& written) noexcept;
+
 /// Windows AES-GCM. Ciphertext includes the trailing authentication tag.
 /// Input and output must be distinct. Output must have exactly the required size.
 [[nodiscard]]

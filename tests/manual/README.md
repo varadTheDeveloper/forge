@@ -21,6 +21,10 @@ Run these from the repository root with a local Forge build.
   Compare medians on the same machine. A displayed zero can reflect timer
   resolution.
 
+## AES-CBC and AES-CTR interoperability
+
+Run `node tests/manual/aes-cbc-ctr-interop.mjs path/to/forge.exe` from the repository root to compare encryption and decryption with Node.
+
 ## AES-GCM interoperability
 
 Run `node tests/manual/aes-gcm-interop.mjs path/to/forge.exe` on Windows.

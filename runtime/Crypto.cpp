@@ -121,6 +121,115 @@ bool Hmac(Hash hash, const u8* key, Size keyLength, const u8* data, Size count, 
     return ComputeHash(hash, key, keyLength, data, count, out);
 }
 
+namespace
+{
+
+// Increment just the least significant counterBits, preserving the prefix
+// even when the boundary falls in the middle of a byte.
+void IncrementCounter(u8* counter, unsigned counterBits) noexcept
+{
+    for (unsigned i = 16; counterBits != 0; )
+    {
+        const unsigned bits = counterBits < 8 ? counterBits : 8;
+        const unsigned mask = (1u << bits) - 1;
+        const unsigned value = counter[--i];
+        counter[i] = static_cast<u8>((value & ~mask) | ((value + 1) & mask));
+        if ((value & mask) != mask)
+        {
+            break;
+        }
+        counterBits -= bits;
+    }
+}
+
+bool CounterMode(BCRYPT_KEY_HANDLE handle, u8* counter, unsigned bits,
+                 const u8* input, Size length, u8* output) noexcept
+{
+    // Batch counter blocks to amortize CNG calls. ECB is private to this
+    // construction and never exposed as a Web Crypto operation.
+    u8 blocks[4096];
+    bool ok = true;
+    while (length)
+    {
+        const Size count = length < sizeof(blocks) ? length : sizeof(blocks);
+        const auto aligned = static_cast<ULONG>((count + 15) & ~Size{15});
+        for (ULONG i = 0; i < aligned; i += 16)
+        {
+            memcpy(blocks + i, counter, 16);
+            IncrementCounter(counter, bits);
+        }
+        ULONG written = 0;
+        if (!NtSuccess(BCryptEncrypt(handle, blocks, aligned, nullptr, nullptr, 0,
+                                     blocks, aligned, &written, 0)) || written != aligned)
+        {
+            ok = false;
+            break;
+        }
+        for (Size i = 0; i < count; ++i)
+        {
+            output[i] = static_cast<u8>(input[i] ^ blocks[i]);
+        }
+        input += count;
+        output += count;
+        length -= count;
+    }
+    SecureZeroMemory(blocks, sizeof(blocks));
+    return ok;
+}
+
+} // namespace
+
+bool AesBlocks(bool decrypt, unsigned counterBits, const u8* key, Size keyLength,
+               const u8* iv, Size ivLength, const u8* input, Size length,
+               u8* output, Size capacity, Size& written) noexcept
+{
+    written = 0;
+    const bool ctr = counterBits != 0;
+    if (!key || (keyLength != 16 && keyLength != 24 && keyLength != 32) ||
+        !iv || ivLength != 16 || counterBits > 128 || (length && !input) ||
+        (capacity && !output) || length > 0xFFFFFFEFu ||
+        capacity != (ctr || decrypt ? length : length + (16 - length % 16)) ||
+        (!ctr && decrypt && (!length || length % 16)) ||
+        (ctr && counterBits < 32 && (length + 15) / 16 > (Size{1} << counterBits)))
+    {
+        return false;
+    }
+
+    BCRYPT_KEY_HANDLE handle = nullptr;
+    const auto provider = ctr ? BCRYPT_AES_ECB_ALG_HANDLE : BCRYPT_AES_CBC_ALG_HANDLE;
+    if (!NtSuccess(BCryptGenerateSymmetricKey(provider, &handle, nullptr, 0,
+                                               const_cast<PUCHAR>(key), static_cast<ULONG>(keyLength), 0)))
+    {
+        return false;
+    }
+
+    u8 block[16];
+    memcpy(block, iv, sizeof(block));
+    bool ok;
+    if (ctr)
+    {
+        ok = CounterMode(handle, block, counterBits, input, length, output);
+        written = ok ? length : 0;
+    }
+    else
+    {
+        const auto crypt = decrypt ? BCryptDecrypt : BCryptEncrypt;
+        ULONG count = 0;
+        u8 empty = 0;
+        ok = NtSuccess(crypt(handle, length ? const_cast<PUCHAR>(input) : &empty,
+                             static_cast<ULONG>(length), nullptr, block, sizeof(block),
+                             output, static_cast<ULONG>(capacity), &count, BCRYPT_BLOCK_PADDING));
+        ok = ok && (decrypt ? count < length && length - count <= 16 : count == capacity);
+        written = ok ? count : 0;
+    }
+    BCryptDestroyKey(handle);
+    if (!ok && capacity)
+    {
+        SecureZeroMemory(output, capacity);
+    }
+    return ok;
+}
+
 bool AesGcm(bool decrypt, const u8* key, Size keyLength, const u8* iv, Size ivLength,
             const u8* aad, Size aadLength, const u8* input, Size inputLength,
             Size tagLength, u8* output, Size outputLength) noexcept
@@ -247,6 +356,13 @@ bool RandomBytes(u8* out, Size count) noexcept
 
 bool Hmac(Hash, const u8*, Size, const u8*, Size, u8*) noexcept
 {
+    return false;
+}
+
+bool AesBlocks(bool, unsigned, const u8*, Size, const u8*, Size,
+               const u8*, Size, u8*, Size, Size& written) noexcept
+{
+    written = 0;
     return false;
 }
 
