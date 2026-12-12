@@ -132,6 +132,8 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
     copyBufferSource,
     generateKeyBytes,
     hmac: nativeHmac,
+    openCompression,
+    compressionStep,
     aesGcm: nativeAesGcm,
   } = natives;
 
@@ -4591,6 +4593,96 @@ R"FORGEJS(            await writeChunk(writer, result.value);
     };
   }
 
+  // Stream a fixed-size output block at a time. The input is snapshotted
+  // before any await, including when a compressed chunk expands many times.
+  function compressionInterface(name, decompress) {
+    const records = new WeakMapCtor();
+    class Codec {
+      constructor(format) {
+        const encoding = `${format}`;
+        const bits = encoding === 'gzip' ? 31 : encoding === 'deflate' ? 15
+          : encoding === 'deflate-raw' ? -15 : 0;
+        if (!bits) {
+          throw typeError('Unsupported compression format.');
+        }
+        const self = platformObject(new.target, Codec.prototype);
+        let handle = openCompression(decompress, bits);
+        let ended = false;
+
+        async function processBlock(buffer, controller, finish) {
+          const state = WeakMapGet(transformControllers, controller);
+          const length = bufferLength(buffer);
+          let offset = 0;
+          if (ended && length !== 0) {
+            throw typeError('Unexpected data after the compressed stream.');
+          }
+          while (!ended) {
+            const input = new Uint8ArrayCtor(buffer, offset, MathMin(65536, length - offset));
+            const output = new streamArrayBuffer(32768);
+            const result = compressionStep(handle, input, output, finish);
+            if (result === null) {
+              handle = undefined;
+              throw typeError('Invalid or incomplete compression stream.');
+            }
+            offset += result[0];
+            const written = result[1];
+            ended = result[2];
+            if (ended) {
+              handle = undefined;
+              if (offset !== length) {
+                throw typeError('Unexpected data after the compressed stream.');
+              }
+            }
+            if (written !== 0) {
+              enqueueTransform(state, new Uint8ArrayCtor(written === 32768 ? output : moveBuffer(output, written)));
+            }
+            if (ended || (!finish && offset === length && written < 32768)) {
+              return;
+            }
+            if (state.backpressure) {
+              await state.change.promise;
+              if (state.output.status !== 'writable' || state.input.status !== 'readable') {
+                throw state.output.reason;
+              }
+            }
+          }
+        }
+
+        const transform = new TransformStream({
+          __proto__: null,
+          transform(chunk, controller) {
+            if (!isBufferSource(chunk)) {
+              throw typeError('Expected a buffer source.');
+            }
+            return processBlock(copyBufferSource(chunk), controller, false);
+          },
+          flush(controller) {
+            return processBlock(new streamArrayBuffer(0), controller, true);
+          },
+          cancel() {
+            handle = undefined;
+          },
+        });
+        const { readable, writable } = WeakMapGet(transformStates, transform);
+        WeakMapSet(records, self, { __proto__: null, readable, writable });
+        return self;
+      }
+
+      get readable() {
+        return streamProperty(records, this, name, 'readable', arguments);
+      }
+
+      get writable() {
+        return streamProperty(records, this, name, 'writable', arguments);
+      }
+    }
+    ObjectDefineProperty(Codec, 'name', { value: name, configurable: true });
+    defineInterface(Codec, name, undefined);
+  }
+
+  compressionInterface('CompressionStream', false);
+  compressionInterface('DecompressionStream', true);
+
   // Encoding streams reuse the decoder's partial sequence and BOM state.
   const decoderStreams = new WeakMapCtor();
   const encoderStreams = new WeakMapCtor();
@@ -4677,7 +4769,8 @@ R"FORGEJS(            await writeChunk(writer, result.value);
         },
         flush(controller) {
           if (pending.length) {
-            enqueueTransform(WeakMapGet(transformControllers, controller), utf8Encode(pending));
+)FORGEJS",
+R"FORGEJS(            enqueueTransform(WeakMapGet(transformControllers, controller), utf8Encode(pending));
           }
         },
       });
@@ -4798,8 +4891,7 @@ R"FORGEJS(            await writeChunk(writer, result.value);
     return toObjectSequence(transfer, method, where);
   }
 
-)FORGEJS",
-R"FORGEJS(  // The MessagePort records a serialization in progress transfers, and the
+  // The MessagePort records a serialization in progress transfers, and the
   // ones a deserialization in progress adopts (WebApis.cpp calls
   // internals.transferPort and internals.adoptPort from the engine's
   // transfer callbacks, synchronously, inside nativeSerialize and
@@ -4931,7 +5023,8 @@ R"FORGEJS(  // The MessagePort records a serialization in progress transfers, an
     }
 
     get ports() {
-      return MessageEvent.#is(this) ? this.#ports : notBranded('MessageEvent', 'ports', this, arguments);
+)FORGEJS",
+R"FORGEJS(      return MessageEvent.#is(this) ? this.#ports : notBranded('MessageEvent', 'ports', this, arguments);
     }
 
     initMessageEvent(type, bubbles = false, cancelable = false, data = null, origin = '',
@@ -5046,8 +5139,7 @@ R"FORGEJS(  // The MessagePort records a serialization in progress transfers, an
   }
 
   function makePort(record) {
-)FORGEJS",
-R"FORGEJS(    const port = createPlatformObject(MessagePort.prototype, kMessagePortObject);
+    const port = createPlatformObject(MessagePort.prototype, kMessagePortObject);
     WeakMapSet(eventTargets, port, new MapCtor());
     WeakMapSet(portStates, port, record);
     record.port = port;
@@ -5194,7 +5286,8 @@ R"FORGEJS(    const port = createPlatformObject(MessagePort.prototype, kMessageP
       // No entangled port, or the message transfers its own target: the
       // message is dropped (after transferring, as HTML says).
       if (target === null || doomed) {
-        discardMessage(serialized);
+)FORGEJS",
+R"FORGEJS(        discardMessage(serialized);
         return;
       }
 
@@ -5305,8 +5398,7 @@ R"FORGEJS(    const port = createPlatformObject(MessagePort.prototype, kMessageP
   const kUsername = 3;
   const kPassword = 4;
   const kHost = 5;
-)FORGEJS",
-R"FORGEJS(  const kHostname = 6;
+  const kHostname = 6;
   const kPort = 7;
   const kPathname = 8;
   const kSearch = 9;
@@ -5447,7 +5539,8 @@ R"FORGEJS(  const kHostname = 6;
       setUrlPart(this, kSetProtocol, 'protocol', value, arguments);
     }
 
-    get username() {
+)FORGEJS",
+R"FORGEJS(    get username() {
       const record = WeakMapGet(urlRecords, this);
       return record !== undefined ? record.parts[kUsername] : notBranded('URL', 'username', this, arguments);
     }
@@ -5553,8 +5646,7 @@ R"FORGEJS(  const kHostname = 6;
       return notBranded('URL', `${member}=`, self, args);
     }
 
-)FORGEJS",
-R"FORGEJS(    requireSetterArgument(args.length, `URL.${member}`);
+    requireSetterArgument(args.length, `URL.${member}`);
     record.parts = urlSet(record.parts[kHref], setter, toUSVString(value));
     return undefined;
   }
@@ -5706,7 +5798,8 @@ R"FORGEJS(    requireSetterArgument(args.length, `URL.${member}`);
     constructor(init = '') {
       const self = platformObject(new.target, URLSearchParams.prototype);
       WeakMapSet(searchParamsRecords, self, {
-        __proto__: null, list: initToList(init, 'URLSearchParams constructor'), url: null,
+)FORGEJS",
+R"FORGEJS(        __proto__: null, list: initToList(init, 'URLSearchParams constructor'), url: null,
       });
       return self;
     }
@@ -5829,8 +5922,7 @@ R"FORGEJS(    requireSetterArgument(args.length, `URL.${member}`);
       const kept = newList();
       let found = false;
 
-)FORGEJS",
-R"FORGEJS(      for (let i = 0; i < params.list.length; i++) {
+      for (let i = 0; i < params.list.length; i++) {
         const pair = params.list[i];
 
         if (pair.name !== name) {
@@ -5973,7 +6065,8 @@ R"FORGEJS(      for (let i = 0; i < params.list.length; i++) {
     value: URLSearchParams.prototype.entries, writable: true, enumerable: false, configurable: true,
   });
 
-  // ------------------------------------------------------------------
+)FORGEJS",
+R"FORGEJS(  // ------------------------------------------------------------------
   // URLPattern (URL Pattern Standard), Phase 10.5.2
   // ------------------------------------------------------------------
 
@@ -6080,8 +6173,7 @@ R"FORGEJS(      for (let i = 0; i < params.list.length; i++) {
     };
 
     while (index < length) {
-)FORGEJS",
-R"FORGEJS(      const cp = StringPrototypeCodePointAt(input, index);
+      const cp = StringPrototypeCodePointAt(input, index);
       const next = index + codePointLength(cp);
 
       if (cp === 0x2A) {
@@ -6264,7 +6356,8 @@ R"FORGEJS(      const cp = StringPrototypeCodePointAt(input, index);
       result += c;
     }
 
-    return result;
+)FORGEJS",
+R"FORGEJS(    return result;
   }
 
   function escapePatternString(input) {
@@ -6403,8 +6496,7 @@ R"FORGEJS(      const cp = StringPrototypeCodePointAt(input, index);
         regexpValue = '';
       } else if (regexpValue === kFullWildcardRegexp) {
         type = kPartFullWildcard;
-)FORGEJS",
-R"FORGEJS(        regexpValue = '';
+        regexpValue = '';
       }
 
       let name = '';
@@ -6542,7 +6634,8 @@ R"FORGEJS(        regexpValue = '';
       const customName = !isAsciiDigitString(part.name);
       let needsGrouping = part.suffix !== '' || (part.prefix !== '' && part.prefix !== options.prefix);
 
-      if (!needsGrouping && customName && part.type === kPartSegmentWildcard &&
+)FORGEJS",
+R"FORGEJS(      if (!needsGrouping && customName && part.type === kPartSegmentWildcard &&
           part.modifier === kModifierNone && next !== null && next.prefix === '' && next.suffix === '') {
         if (next.type === kPartFixedText) {
           needsGrouping = next.value !== '' &&
@@ -6651,8 +6744,7 @@ R"FORGEJS(        regexpValue = '';
   const kStateHostname = 5;
   const kStatePort = 6;
   const kStatePathname = 7;
-)FORGEJS",
-R"FORGEJS(  const kStateSearch = 8;
+  const kStateSearch = 8;
   const kStateHash = 9;
   const kStateDone = 10;
   const kStateKeys = [undefined, 'protocol', undefined, 'username', 'password', 'hostname', 'port',
@@ -6789,7 +6881,8 @@ R"FORGEJS(  const kStateSearch = 8;
           break;
 
         case kStateProtocol:
-          if (isNonSpecialPatternChar(tokenIndex, ':')) {
+)FORGEJS",
+R"FORGEJS(          if (isNonSpecialPatternChar(tokenIndex, ':')) {
             const protocolComponent = compileComponent(makeComponentString(),
               (v) => canonicalize(kCanonProtocol, v), kDefaultOptions);
             protocolMatchesSpecial = protocolMatchesSpecialScheme(protocolComponent);
@@ -6897,8 +6990,7 @@ R"FORGEJS(  const kStateSearch = 8;
     const dictionary = toDictionary(value, where);
     const init = { __proto__: null };
 
-)FORGEJS",
-R"FORGEJS(    if (dictionary === undefined) {
+    if (dictionary === undefined) {
       return init;
     }
 
@@ -7033,7 +7125,8 @@ R"FORGEJS(    if (dictionary === undefined) {
       if (type !== 'pattern') {
         const protocol = result.protocol === undefined ? '' : result.protocol;
         pathname = protocol === '' || kSpecialSchemes[protocol] !== undefined
-          ? canonicalize(kCanonPathname, pathname) : canonicalize(kCanonOpaquePathname, pathname);
+)FORGEJS",
+R"FORGEJS(          ? canonicalize(kCanonPathname, pathname) : canonicalize(kCanonOpaquePathname, pathname);
       }
 
       result.pathname = pathname;
@@ -7137,8 +7230,7 @@ R"FORGEJS(    if (dictionary === undefined) {
     components.port = compileComponent(processed.port, (v) => canonicalize(kCanonPort, v, undefined),
                                        kDefaultOptions);
     const compileOptions = withIgnoreCase(kDefaultOptions, ignoreCase);
-)FORGEJS",
-R"FORGEJS(    components.pathname = protocolMatchesSpecialScheme(components.protocol)
+    components.pathname = protocolMatchesSpecialScheme(components.protocol)
       ? compileComponent(processed.pathname, (v) => canonicalize(kCanonPathname, v),
                          withIgnoreCase(kPathnameOptions, ignoreCase))
       : compileComponent(processed.pathname, (v) => canonicalize(kCanonOpaquePathname, v), compileOptions);
@@ -7258,7 +7350,8 @@ R"FORGEJS(    components.pathname = protocolMatchesSpecialScheme(components.prot
     }
 
     test(input = undefined, baseURL = undefined) {
-      const components = WeakMapGet(urlPatterns, this);
+)FORGEJS",
+R"FORGEJS(      const components = WeakMapGet(urlPatterns, this);
 
       if (components === undefined) {
         return notBranded('URLPattern', 'test', this, arguments);
@@ -7368,8 +7461,7 @@ R"FORGEJS(    components.pathname = protocolMatchesSpecialScheme(components.prot
         if (c[kComponentNames[i]].hasRegExpGroups) {
           return true;
         }
-)FORGEJS",
-R"FORGEJS(      }
+      }
 
       return false;
     }
@@ -7489,7 +7581,8 @@ R"FORGEJS(      }
     constructor(markName, markOptions = undefined) {
       requireArguments(arguments.length, 1, 'PerformanceMark constructor');
       const proto = isObject(new.target.prototype) ? new.target.prototype : PerformanceMark.prototype;
-      return createMark(proto, markName, markOptions, 'PerformanceMark constructor');
+)FORGEJS",
+R"FORGEJS(      return createMark(proto, markName, markOptions, 'PerformanceMark constructor');
     }
 
     get detail() {
@@ -7604,8 +7697,7 @@ R"FORGEJS(      }
 
   // ---- PerformanceObserver ----
 
-)FORGEJS",
-R"FORGEJS(  // The registered performance observers of this realm, each
+  // The registered performance observers of this realm, each
   // { __proto__: null, observer, options (a list) }.
   const registeredObservers = newList();
   // PerformanceObserver -> { __proto__: null, callback, buffer, type
@@ -7753,7 +7845,8 @@ R"FORGEJS(  // The registered performance observers of this realm, each
       const init = { __proto__: null, buffered: undefined, entryTypes: undefined, type: undefined };
 
       if (dictionary !== undefined) {
-        const buffered = dictionary.buffered;
+)FORGEJS",
+R"FORGEJS(        const buffered = dictionary.buffered;
         init.buffered = buffered === undefined ? undefined : !!buffered;
         const entryTypes = dictionary.entryTypes;
         init.entryTypes = entryTypes === undefined ? undefined
@@ -7858,8 +7951,7 @@ R"FORGEJS(  // The registered performance observers of this realm, each
 
       for (let i = 0; i < registeredObservers.length; i++) {
         if (registeredObservers[i].observer === this) {
-)FORGEJS",
-R"FORGEJS(          for (let j = i; j + 1 < registeredObservers.length; j++) {
+          for (let j = i; j + 1 < registeredObservers.length; j++) {
             registeredObservers[j] = registeredObservers[j + 1];
           }
 
@@ -8001,7 +8093,8 @@ R"FORGEJS(          for (let j = i; j + 1 < registeredObservers.length; j++) {
       }
 
       clearUserTiming('mark', markName === undefined ? undefined : `${markName}`);
-      return undefined;
+)FORGEJS",
+R"FORGEJS(      return undefined;
     }
 
     measure(measureName, startOrMeasureOptions = undefined, endMark = undefined) {
@@ -8086,8 +8179,7 @@ R"FORGEJS(          for (let j = i; j + 1 < registeredObservers.length; j++) {
 
     clearMeasures(measureName = undefined) {
       if (this !== performanceObject) {
-)FORGEJS",
-R"FORGEJS(        return notBranded('Performance', 'clearMeasures', this, arguments);
+        return notBranded('Performance', 'clearMeasures', this, arguments);
       }
 
       clearUserTiming('measure', measureName === undefined ? undefined : `${measureName}`);
@@ -8221,7 +8313,8 @@ R"FORGEJS(        return notBranded('Performance', 'clearMeasures', this, argume
       throw typeError('Expected an algorithm name.');
     }
     const name = `${value}`;
-    if (name.length === 7 && StringPrototypeToLowerCase(name) === 'aes-gcm') {
+)FORGEJS",
+R"FORGEJS(    if (name.length === 7 && StringPrototypeToLowerCase(name) === 'aes-gcm') {
       return 'AES-GCM';
     }
     if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hmac') {
@@ -8325,8 +8418,7 @@ R"FORGEJS(        return notBranded('Performance', 'clearMeasures', this, argume
         length = bufferLength(bytes) * 8;
       }
       if (length !== 128 && length !== 192 && length !== 256) {
-)FORGEJS",
-R"FORGEJS(        throw new DOMException('Invalid AES key length.', generating ? 'OperationError' : 'DataError');
+        throw new DOMException('Invalid AES key length.', generating ? 'OperationError' : 'DataError');
       }
       const alg = `A${length}GCM`;
       if (jwk !== undefined && ((jwk.use !== undefined && jwk.use !== 'enc') ||
@@ -8426,7 +8518,8 @@ R"FORGEJS(        throw new DOMException('Invalid AES key length.', generating ?
       throw new DOMException('Key usage disallows this operation.', 'InvalidAccessError');
     }
     if (bits < 96 || bits > 128 || bits % 8 !== 0) {
-      throw new DOMException('Unsupported AES-GCM tag length.', 'OperationError');
+)FORGEJS",
+R"FORGEJS(      throw new DOMException('Unsupported AES-GCM tag length.', 'OperationError');
     }
     const result = nativeAesGcm(operation === 'decrypt', record.bytes, iv,
                                 aad === undefined ? emptyAad : aad, data, bits / 8);
@@ -8526,8 +8619,7 @@ R"FORGEJS(        throw new DOMException('Invalid AES key length.', generating ?
     }
 
     sign(algorithm, key, data) {
-)FORGEJS",
-R"FORGEJS(      if (this !== subtleObject) {
+      if (this !== subtleObject) {
         return subtleNotBranded('sign', this, arguments);
       }
       return settleInTask(() => {
@@ -8645,7 +8737,8 @@ R"FORGEJS(      if (this !== subtleObject) {
         return notBranded('Crypto', 'getRandomValues', this, arguments);
       }
 
-      requireArguments(arguments.length, 1, 'Crypto.getRandomValues');
+)FORGEJS",
+R"FORGEJS(      requireArguments(arguments.length, 1, 'Crypto.getRandomValues');
       const status = nativeGetRandomValues(array);
 
       if (status === 1) {
@@ -8753,8 +8846,7 @@ R"FORGEJS(      if (this !== subtleObject) {
   // Returns true if no listener cancelled it (the error is then fatal).
   internals.dispatchError = (error, message, filename, lineno, colno) => fireTrusted(
     makeInternalEvent(ErrorEvent, 'error', {
-)FORGEJS",
-R"FORGEJS(      __proto__: null, cancelable: true, colno, error, filename, lineno, message,
+      __proto__: null, cancelable: true, colno, error, filename, lineno, message,
     }));
 
   // HTML's "outstanding rejected promises": rejections whose

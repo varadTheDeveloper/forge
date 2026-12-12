@@ -163,3 +163,7 @@ const byteSource = new ReadableStream({
 const into = byteSource.getReader({ mode: "byob" });
 const filledView: Promise<ReadableStreamBYOBReadResult<Uint16Array>> =
   into.read(new Uint16Array(4), { min: 1 });
+
+const restored: ReadableStream<Uint8Array> = upload.stream()
+  .pipeThrough(new CompressionStream("gzip"))
+  .pipeThrough(new DecompressionStream("gzip"));

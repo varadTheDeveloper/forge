@@ -27,3 +27,9 @@ Run `node tests/manual/aes-gcm-interop.mjs path/to/forge.exe` on Windows.
 The 270 cases cover three key sizes, five tag sizes, empty and nonempty
 associated data, and ciphertext lengths around block boundaries. Every
 case also checks that changing the tag causes authentication to fail.
+
+## Compression interoperability
+
+Run `node tests/manual/compression-interop.mjs path/to/forge.exe` to check
+gzip, deflate and raw deflate in both directions with Node. It covers
+repetitive and pseudorandom data around the native block boundaries.

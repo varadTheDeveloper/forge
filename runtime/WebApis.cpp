@@ -3,6 +3,7 @@
 #include "runtime/WebApis.h"
 
 #include <string.h>
+#include <zlib.h>
 
 #include <chrono>
 #include <utility>
@@ -110,6 +111,8 @@ const char* const kWebApiGlobalNames[] = {
     "ReadableByteStreamController",
     "ReadableStreamBYOBReader",
     "ReadableStreamBYOBRequest",
+    "CompressionStream",
+    "DecompressionStream",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);
@@ -2181,6 +2184,156 @@ bool NativeHmac(JSContext* cx, unsigned argc, JS::Value* vp)
     return ReturnBytes(cx, args, tag, tagLength);
 }
 
+// Each private JS handle owns one zlib stream. No pointers into JS buffers
+// remain in the stream between calls. A dropped transform is finalized too.
+struct CompressionState
+{
+    z_stream stream{};
+    bool decompress = false;
+    bool active = false;
+
+    void End() noexcept
+    {
+        if (active)
+        {
+            if (decompress)
+            {
+                inflateEnd(&stream);
+            }
+            else
+            {
+                deflateEnd(&stream);
+            }
+            active = false;
+        }
+    }
+
+    ~CompressionState() { End(); }
+};
+
+void FinalizeCompression(JS::GCContext*, JSObject* obj)
+{
+    const JS::Value slot = JS::GetReservedSlot(obj, 0);
+    if (!slot.isUndefined())
+    {
+        js_delete(static_cast<CompressionState*>(slot.toPrivate()));
+    }
+}
+
+const JSClassOps kCompressionOps = {
+    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+    FinalizeCompression, nullptr, nullptr, nullptr,
+};
+
+const JSClass kCompressionClass = {
+    "ForgeCompression", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
+    &kCompressionOps,
+};
+
+bool NativeOpenCompression(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    if (argc != 2 || !args[0].isBoolean() || !args[1].isInt32())
+    {
+        return Misuse(cx, "openCompression");
+    }
+    const int bits = args[1].toInt32();
+    if (bits != 31 && bits != 15 && bits != -15)
+    {
+        return Misuse(cx, "openCompression");
+    }
+
+    JS::RootedObject handle(cx, JS_NewObjectWithGivenProto(cx, &kCompressionClass, nullptr));
+    if (!handle)
+    {
+        return false;
+    }
+    CompressionState* state = js_new<CompressionState>();
+    if (!state)
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+    JS::SetReservedSlot(handle, 0, JS::PrivateValue(state));
+    state->decompress = args[0].toBoolean();
+    const int status = state->decompress
+        ? inflateInit2(&state->stream, bits)
+        : deflateInit2(&state->stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, bits, 8, Z_DEFAULT_STRATEGY);
+    if (status != Z_OK)
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+    state->active = true;
+    args.rval().setObject(*handle);
+    return true;
+}
+
+// A bounded step returns the number of bytes consumed and produced, and
+// whether the wrapper's trailer was verified. JS applies backpressure.
+bool NativeCompressionStep(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    if (argc != 4 || !args[0].isObject() ||
+        JS::GetClass(&args[0].toObject()) != &kCompressionClass ||
+        !args[1].isObject() || !args[2].isObject() || !args[3].isBoolean())
+    {
+        return Misuse(cx, "compressionStep");
+    }
+    const JS::Value slot = JS::GetReservedSlot(&args[0].toObject(), 0);
+    auto* state = slot.isUndefined() ? nullptr : static_cast<CompressionState*>(slot.toPrivate());
+    const bool finish = args[3].toBoolean();
+    JS::RootedValueArray<3> result(cx);
+    {
+        JS::AutoCheckCannotGC nogc;
+        const u8* input = nullptr;
+        u8* output = nullptr;
+        size_t count = 0;
+        size_t capacity = 0;
+        if (!state || !state->active ||
+            !BufferSourceBytes(&args[1].toObject(), &input, &count) || count > 65536 ||
+            !JS::GetObjectAsArrayBuffer(&args[2].toObject(), &capacity, &output) ||
+            !output || capacity != 32768)
+        {
+            return Misuse(cx, "compressionStep");
+        }
+        z_stream& z = state->stream;
+        z.next_in = const_cast<Bytef*>(input);
+        z.avail_in = static_cast<uInt>(count);
+        z.next_out = output;
+        z.avail_out = static_cast<uInt>(capacity);
+        const int flush = finish ? Z_FINISH : Z_NO_FLUSH;
+        const int status = state->decompress ? inflate(&z, flush) : deflate(&z, flush);
+        z.next_in = nullptr;
+        z.next_out = nullptr;
+        const int consumed = static_cast<int>(count - z.avail_in);
+        const int written = static_cast<int>(capacity - z.avail_out);
+        const bool ended = status == Z_STREAM_END;
+        const bool failed = !ended && ((status != Z_OK && status != Z_BUF_ERROR) ||
+            (!consumed && !written && (finish || count != 0)));
+        if (ended || failed)
+        {
+            state->End();
+        }
+        if (failed)
+        {
+            args.rval().setNull();
+            return true;
+        }
+        result[0].setInt32(consumed);
+        result[1].setInt32(written);
+        result[2].setBoolean(ended);
+    }
+
+    JSObject* values = JS::NewArrayObject(cx, result);
+    if (!values)
+    {
+        return false;
+    }
+    args.rval().setObject(*values);
+    return true;
+}
+
 const JSFunctionSpec kNatives[] = {
     JS_FN("makeError", NativeMakeError, 3, 0),
     JS_FN("forward", NativeForward, 4, 0),
@@ -2215,6 +2368,8 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("copyBufferSource", NativeCopyBufferSource, 1, 0),
     JS_FN("generateKeyBytes", NativeGenerateKeyBytes, 1, 0),
     JS_FN("aesGcm", NativeAesGcm, 6, 0),
+    JS_FN("openCompression", NativeOpenCompression, 2, 0),
+    JS_FN("compressionStep", NativeCompressionStep, 4, 0),
     JS_FN("hmac", NativeHmac, 3, 0),
     JS_FS_END,
 };

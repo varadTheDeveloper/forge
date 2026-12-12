@@ -22,7 +22,7 @@ an entry is Ã¢Å“â€¦ only when tests cover it).
 | 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | Section 11 covers HMAC on CNG. AES-GCM is available on Windows. Other AES modes and key derivation remain pending. |
 | 10.6.2 | `SubtleCrypto`: ECDSA, ECDH, RSA (OAEP, PSS, PKCS1 v1.5), Ed25519, X25519; SPKI and PKCS8 keys | On CNG. |
 | 10.7 | `Blob`, `File`, `FormData` | In-memory operations in section 12. |
-| 10.8 | Streams (13 interfaces), `TextEncoderStream`, `TextDecoderStream`, `CompressionStream`, `DecompressionStream` | Compression on a vendored zlib-compatible library or Windows' own; chosen when 10.8 starts. |
+| 10.8 | Streams (13 interfaces), `TextEncoderStream`, `TextDecoderStream`, `CompressionStream`, `DecompressionStream` | Compression uses zlib from the pinned engine. See section 13. |
 
 ## 2. Architecture (decision D27)
 
@@ -650,3 +650,12 @@ reader transfers its destination, keeps the original view type and offset,
 and resolves on complete elements. The minimum read count is in elements.
 Unaligned tails remain queued. Byte tee branches have independent storage.
 The BYOB and stream lifecycle suites run with Node and the Windows build.
+
+### Compression streams
+
+Each transform owns a private zlib handle for gzip, deflate or deflate-raw.
+The native step consumes up to 64 KiB and produces at most 32 KiB. JS
+snapshots caller input before processing and waits for readable demand
+between output blocks. The handle clears pointers into JS memory after
+each step and ends on completion, error or finalization. Truncated streams
+and trailing data reject. No separate system installation is needed.

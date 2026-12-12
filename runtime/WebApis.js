@@ -127,6 +127,8 @@
     copyBufferSource,
     generateKeyBytes,
     hmac: nativeHmac,
+    openCompression,
+    compressionStep,
     aesGcm: nativeAesGcm,
   } = natives;
 
@@ -4566,6 +4568,96 @@
       }
     };
   }
+
+  // Stream a fixed-size output block at a time. The input is snapshotted
+  // before any await, including when a compressed chunk expands many times.
+  function compressionInterface(name, decompress) {
+    const records = new WeakMapCtor();
+    class Codec {
+      constructor(format) {
+        const encoding = `${format}`;
+        const bits = encoding === 'gzip' ? 31 : encoding === 'deflate' ? 15
+          : encoding === 'deflate-raw' ? -15 : 0;
+        if (!bits) {
+          throw typeError('Unsupported compression format.');
+        }
+        const self = platformObject(new.target, Codec.prototype);
+        let handle = openCompression(decompress, bits);
+        let ended = false;
+
+        async function processBlock(buffer, controller, finish) {
+          const state = WeakMapGet(transformControllers, controller);
+          const length = bufferLength(buffer);
+          let offset = 0;
+          if (ended && length !== 0) {
+            throw typeError('Unexpected data after the compressed stream.');
+          }
+          while (!ended) {
+            const input = new Uint8ArrayCtor(buffer, offset, MathMin(65536, length - offset));
+            const output = new streamArrayBuffer(32768);
+            const result = compressionStep(handle, input, output, finish);
+            if (result === null) {
+              handle = undefined;
+              throw typeError('Invalid or incomplete compression stream.');
+            }
+            offset += result[0];
+            const written = result[1];
+            ended = result[2];
+            if (ended) {
+              handle = undefined;
+              if (offset !== length) {
+                throw typeError('Unexpected data after the compressed stream.');
+              }
+            }
+            if (written !== 0) {
+              enqueueTransform(state, new Uint8ArrayCtor(written === 32768 ? output : moveBuffer(output, written)));
+            }
+            if (ended || (!finish && offset === length && written < 32768)) {
+              return;
+            }
+            if (state.backpressure) {
+              await state.change.promise;
+              if (state.output.status !== 'writable' || state.input.status !== 'readable') {
+                throw state.output.reason;
+              }
+            }
+          }
+        }
+
+        const transform = new TransformStream({
+          __proto__: null,
+          transform(chunk, controller) {
+            if (!isBufferSource(chunk)) {
+              throw typeError('Expected a buffer source.');
+            }
+            return processBlock(copyBufferSource(chunk), controller, false);
+          },
+          flush(controller) {
+            return processBlock(new streamArrayBuffer(0), controller, true);
+          },
+          cancel() {
+            handle = undefined;
+          },
+        });
+        const { readable, writable } = WeakMapGet(transformStates, transform);
+        WeakMapSet(records, self, { __proto__: null, readable, writable });
+        return self;
+      }
+
+      get readable() {
+        return streamProperty(records, this, name, 'readable', arguments);
+      }
+
+      get writable() {
+        return streamProperty(records, this, name, 'writable', arguments);
+      }
+    }
+    ObjectDefineProperty(Codec, 'name', { value: name, configurable: true });
+    defineInterface(Codec, name, undefined);
+  }
+
+  compressionInterface('CompressionStream', false);
+  compressionInterface('DecompressionStream', true);
 
   // Encoding streams reuse the decoder's partial sequence and BOM state.
   const decoderStreams = new WeakMapCtor();

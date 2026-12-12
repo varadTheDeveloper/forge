@@ -1044,6 +1044,20 @@ declare global {
     readonly writable: WritableStream<I>;
   }
 
+  type CompressionFormat = "deflate" | "deflate-raw" | "gzip";
+
+  class CompressionStream {
+    constructor(format: CompressionFormat);
+    readonly readable: ReadableStream<Uint8Array>;
+    readonly writable: WritableStream<ForgeBufferSource>;
+  }
+
+  class DecompressionStream {
+    constructor(format: CompressionFormat);
+    readonly readable: ReadableStream<Uint8Array>;
+    readonly writable: WritableStream<ForgeBufferSource>;
+  }
+
   class TextEncoderStream {
     constructor();
     readonly encoding: "utf-8";

@@ -167,7 +167,9 @@ bool OpAllows(
     X(TextDecoderStream, "TextDecoderStream", None) \
     X(ReadableByteStreamController, "ReadableByteStreamController", None) \
     X(ReadableStreamBYOBReader, "ReadableStreamBYOBReader", None) \
-    X(ReadableStreamBYOBRequest, "ReadableStreamBYOBRequest", None)
+    X(ReadableStreamBYOBRequest, "ReadableStreamBYOBRequest", None) \
+    X(CompressionStream, "CompressionStream", None) \
+    X(DecompressionStream, "DecompressionStream", None)
 
 enum class Op : uint16_t
 {

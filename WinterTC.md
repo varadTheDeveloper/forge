@@ -72,7 +72,7 @@ count 25 entries.
 | File API | `Blob`, `File` | 🟡 Partial (10.7). Immutable bytes, slices, text, arrayBuffer, bytes and file metadata. Default and BYOB readers supported. Structured cloning pending. |
 | XHR | `FormData` | 🟡 Partial (10.7). In-memory entries, File and Blob values, iteration. No DOM or network serialization. |
 | Streams | `ReadableStream` and its readers, controllers and BYOB request, `WritableStream` and its writer and controller, `TransformStream` and its controller, `ByteLengthQueuingStrategy`, `CountQueuingStrategy` (13 in all) | 🟡 Partial (10.8). Default readable, writable and transform streams, both queuing strategies, piping, tee, iterable input and async iteration. Includes byte controllers and BYOB readers. Full WPT coverage pending. |
-| Compression | `CompressionStream`, `DecompressionStream` | ❌ No (Phase 10) |
+| Compression | `CompressionStream`, `DecompressionStream` | 🟡 Partial (10.8). gzip, deflate and deflate-raw using the pinned zlib. |
 | Web Crypto | `Crypto`, `CryptoKey`, `SubtleCrypto` | 🟡 Partial (Phase 10.6): `Crypto` in full; `SubtleCrypto.digest`; HMAC keys using SHA-1, SHA-256, SHA-384 or SHA-512 on Windows (Phase 10.6.1). AES-GCM supports 96-bit IVs and 96-128-bit tags in 8-bit increments. Other AES modes, key derivation, wrapping and asymmetric algorithms remain pending. WPT: `getRandomValues.any.js`, `randomUUID.https.any.js` and every digest vector of `digest/` ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
 | High Resolution Time | `Performance` | ✅ Yes (Phase 10.6), with `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver` and `PerformanceObserverEntryList` (Performance Timeline, User Timing) |
 | WebIDL | `QuotaExceededError` | ✅ Yes (Phase 10.6) |
