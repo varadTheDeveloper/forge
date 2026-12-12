@@ -160,7 +160,11 @@ bool OpAllows(
     X(ByteLengthQueuingStrategy, "ByteLengthQueuingStrategy", None) \
     X(WritableStream, "WritableStream", None) \
     X(WritableStreamDefaultController, "WritableStreamDefaultController", None) \
-    X(WritableStreamDefaultWriter, "WritableStreamDefaultWriter", None)
+    X(WritableStreamDefaultWriter, "WritableStreamDefaultWriter", None) \
+    X(TransformStream, "TransformStream", None) \
+    X(TransformStreamDefaultController, "TransformStreamDefaultController", None) \
+    X(TextEncoderStream, "TextEncoderStream", None) \
+    X(TextDecoderStream, "TextDecoderStream", None)
 
 enum class Op : uint16_t
 {

@@ -3646,6 +3646,369 @@ R"FORGEJS(    let size = 1;
 
   defineInterface(WritableStream, 'WritableStream', undefined);
 
+  // ------------------------------------------------------------------
+  // Phase 10.8: transform streams with default controllers.
+  // ------------------------------------------------------------------
+
+  const transformStates = new WeakMapCtor();
+  const transformControllers = new WeakMapCtor();
+  const transformDesiredSize = uncurryThis(
+)FORGEJS",
+R"FORGEJS(    ObjectGetOwnPropertyDescriptor(ReadableStreamDefaultController.prototype, 'desiredSize').get);
+
+  function clearTransformAlgorithms(state) {
+    state.transformer = state.transform = state.flush = state.cancel = undefined;
+  }
+
+  function setTransformBackpressure(state, backpressure) {
+    if (state.backpressure === backpressure) {
+      return;
+    }
+    state.change.resolve(undefined);
+    state.change = streamPromise();
+    state.backpressure = backpressure;
+  }
+
+  function errorTransformWritable(state, reason) {
+    clearTransformAlgorithms(state);
+    errorWritable(state.output, reason);
+    setTransformBackpressure(state, false);
+  }
+
+  function errorTransform(state, reason) {
+    endReadable(state.input, true, reason);
+    errorTransformWritable(state, reason);
+  }
+
+  function enqueueTransform(state, chunk) {
+    const input = state.input;
+    if (input.status !== 'readable' || input.closing) {
+      throw typeError('The transform stream cannot accept chunks.');
+    }
+    try {
+      enqueueReadable(input.controller, chunk);
+    } catch (error) {
+      errorTransformWritable(state, error);
+      throw error;
+    }
+
+    // Outstanding reads constitute demand even at a zero high water mark.
+    if (!input.reads.length && input.mark <= input.total) {
+      setTransformBackpressure(state, true);
+    }
+  }
+
+  async function writeTransform(state, chunk) {
+    if (state.backpressure) {
+      await state.change.promise;
+    }
+    if (state.output.status !== 'writable') {
+      throw state.output.reason;
+    }
+    try {
+      if (state.transform === undefined) {
+        enqueueTransform(state, chunk);
+      } else {
+        await ReflectApply(state.transform, state.transformer, [chunk, state.controller]);
+      }
+    } catch (error) {
+      errorTransform(state, error);
+      throw error;
+    }
+  }
+
+  async function finishTransform(state, operation, reason, request) {
+    const { transformer, flush, cancel, input, output } = state;
+    clearTransformAlgorithms(state);
+    try {
+      if (operation === 'close') {
+        if (flush !== undefined) {
+          await ReflectApply(flush, transformer, [state.controller]);
+        }
+        if (input.status === 'errored') {
+          throw input.reason;
+        }
+        if (input.status === 'readable' && !input.closing) {
+          closeReadable(input.controller);
+        }
+      } else {
+        if (cancel !== undefined) {
+          await ReflectApply(cancel, transformer, [reason]);
+        }
+        if (operation === 'abort') {
+          if (input.status === 'errored') {
+            throw input.reason;
+          }
+          endReadable(input, true, reason);
+        } else {
+          if (output.status === 'errored' || output.status === 'erroring') {
+            throw output.reason;
+          }
+          errorWritable(output, reason);
+        }
+      }
+      request.resolve(undefined);
+    } catch (error) {
+      errorTransform(state, error);
+      request.reject(error);
+    } finally {
+      setTransformBackpressure(state, false);
+    }
+  }
+
+  // Publish the shared completion promise before invoking user callbacks.
+  function finishTransformOnce(state, operation, reason) {
+    if (state.finish === undefined) {
+      state.finish = streamPromise();
+      finishTransform(state, operation, reason, state.finish);
+    }
+    return state.finish.promise;
+  }
+
+  class TransformStreamDefaultController {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get desiredSize() {
+      const state = WeakMapGet(transformControllers, this);
+      if (state === undefined) {
+        return notBranded('TransformStreamDefaultController', 'desiredSize', this, arguments);
+      }
+      return transformDesiredSize(state.input.controller);
+    }
+
+    enqueue(chunk = undefined) {
+      const state = WeakMapGet(transformControllers, this);
+      if (state === undefined) {
+        return notBranded('TransformStreamDefaultController', 'enqueue', this, arguments);
+      }
+      enqueueTransform(state, chunk);
+    }
+
+    error(reason = undefined) {
+      const state = WeakMapGet(transformControllers, this);
+      if (state === undefined) {
+        return notBranded('TransformStreamDefaultController', 'error', this, arguments);
+      }
+      errorTransform(state, reason);
+    }
+
+    terminate() {
+      const state = WeakMapGet(transformControllers, this);
+      if (state === undefined) {
+        return notBranded('TransformStreamDefaultController', 'terminate', this, arguments);
+      }
+      const input = state.input;
+      if (input.status === 'readable' && !input.closing) {
+        closeReadable(input.controller);
+      }
+      errorTransformWritable(state, typeError('The transform stream was terminated.'));
+    }
+  }
+
+  defineInterface(TransformStreamDefaultController, 'TransformStreamDefaultController', undefined);
+
+  class TransformStream {
+    constructor(transformer = undefined, writableStrategy = undefined, readableStrategy = undefined) {
+      const options = toDictionary(transformer, 'TransformStream') ?? ObjectCreate(null);
+      const cancel = streamCallback(options.cancel, 'cancel');
+      const flush = streamCallback(options.flush, 'flush');
+      const readableType = options.readableType;
+      const start = streamCallback(options.start, 'start');
+      const transform = streamCallback(options.transform, 'transform');
+      const writableType = options.writableType;
+      const writableOptions = streamStrategy(writableStrategy, 1);
+      const readableOptions = streamStrategy(readableStrategy, 0);
+      if (readableType !== undefined || writableType !== undefined) {
+        throw rangeError('Only default transform streams are supported.');
+      }
+
+      const self = platformObject(new.target, TransformStream.prototype);
+      const controller = platformObject(undefined, TransformStreamDefaultController.prototype);
+      const started = streamPromise();
+      const state = {
+        __proto__: null, transformer: options, controller, transform, flush, cancel,
+        backpressure: true, change: streamPromise(), finish: undefined,
+      };
+      WeakMapSet(transformStates, self, state);
+      WeakMapSet(transformControllers, controller, state);
+
+      state.writable = new WritableStream({
+        __proto__: null,
+        start() {
+          return started.promise;
+        },
+        write(chunk) {
+          return writeTransform(state, chunk);
+        },
+        close() {
+          return finishTransformOnce(state, 'close', undefined);
+        },
+        abort(reason) {
+          return finishTransformOnce(state, 'abort', reason);
+        },
+      }, writableOptions);
+      state.output = WeakMapGet(writableStates, state.writable);
+
+      state.readable = new ReadableStream({
+        __proto__: null,
+        start() {
+          return started.promise;
+        },
+        pull() {
+          setTransformBackpressure(state, false);
+          return state.change.promise;
+        },
+        cancel(reason) {
+          return finishTransformOnce(state, 'cancel', reason);
+        },
+      }, readableOptions);
+      state.input = WeakMapGet(readableStates, state.readable);
+
+      // The writable sink's abort callback runs after the active write.
+      // Wake a blocked write when abort begins so both can settle.
+      signalFollow(writableSignal(state.output.abortController), () => {
+        setTransformBackpressure(state, false);
+      }, undefined);
+
+      try {
+        started.resolve(start === undefined ? undefined : ReflectApply(start, options, [controller]));
+      } catch (error) {
+        started.reject(error);
+        clearTransformAlgorithms(state);
+        throw error;
+      }
+      return self;
+    }
+
+    get readable() {
+      const state = WeakMapGet(transformStates, this);
+      return state === undefined
+        ? notBranded('TransformStream', 'readable', this, arguments) : state.readable;
+    }
+
+    get writable() {
+      const state = WeakMapGet(transformStates, this);
+)FORGEJS",
+R"FORGEJS(      return state === undefined
+        ? notBranded('TransformStream', 'writable', this, arguments) : state.writable;
+    }
+  }
+
+  defineInterface(TransformStream, 'TransformStream', undefined);
+
+  // Encoding streams reuse the decoder's partial sequence and BOM state.
+  const decoderStreams = new WeakMapCtor();
+  const encoderStreams = new WeakMapCtor();
+  const decodeStreamChunk = uncurryThis(TextDecoder.prototype.decode);
+
+  function streamProperty(records, receiver, name, property, args) {
+    const record = WeakMapGet(records, receiver);
+    return record === undefined ? notBranded(name, property, receiver, args) : record[property];
+  }
+
+  class TextDecoderStream {
+    constructor(label = undefined, options = undefined) {
+      const decoder = new TextDecoder(label, options);
+      const settings = WeakMapGet(textDecoders, decoder);
+      const self = platformObject(new.target, TextDecoderStream.prototype);
+      const stream = new TransformStream({
+        __proto__: null,
+        transform(chunk, controller) {
+          if (!isBufferSource(chunk)) {
+            throw typeError('Expected bytes for TextDecoderStream.');
+          }
+          const text = decodeStreamChunk(decoder, chunk, { __proto__: null, stream: true });
+          if (text.length) {
+            enqueueTransform(WeakMapGet(transformControllers, controller), text);
+          }
+        },
+        flush(controller) {
+          const text = decodeStreamChunk(decoder);
+          if (text.length) {
+            enqueueTransform(WeakMapGet(transformControllers, controller), text);
+          }
+        },
+      });
+      const { readable, writable } = WeakMapGet(transformStates, stream);
+      WeakMapSet(decoderStreams, self, {
+        __proto__: null, readable, writable, encoding: settings.name,
+        fatal: settings.fatal, ignoreBOM: settings.ignoreBOM,
+      });
+      return self;
+    }
+
+    get encoding() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'encoding', arguments);
+    }
+
+    get fatal() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'fatal', arguments);
+    }
+
+    get ignoreBOM() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'ignoreBOM', arguments);
+    }
+
+    get readable() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'readable', arguments);
+    }
+
+    get writable() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'writable', arguments);
+    }
+  }
+
+  defineInterface(TextDecoderStream, 'TextDecoderStream', undefined);
+
+  class TextEncoderStream {
+    constructor() {
+      const self = platformObject(new.target, TextEncoderStream.prototype);
+      let pending = '';
+      const stream = new TransformStream({
+        __proto__: null,
+        transform(chunk, controller) {
+          // A leading surrogate at a chunk boundary can pair with the next
+          // chunk. Keep it until another code unit or end of input arrives.
+          let text = pending + `${chunk}`;
+          const last = StringPrototypeCodePointAt(text, text.length - 1);
+          pending = '';
+          if (last >= 0xd800 && last <= 0xdbff) {
+            pending = StringPrototypeSlice(text, -1);
+            text = StringPrototypeSlice(text, 0, -1);
+          }
+          if (text.length) {
+            enqueueTransform(WeakMapGet(transformControllers, controller), utf8Encode(text));
+          }
+        },
+        flush(controller) {
+          if (pending.length) {
+            enqueueTransform(WeakMapGet(transformControllers, controller), utf8Encode(pending));
+          }
+        },
+      });
+      const { readable, writable } = WeakMapGet(transformStates, stream);
+      WeakMapSet(encoderStreams, self, { __proto__: null, readable, writable, encoding: 'utf-8' });
+      return self;
+    }
+
+    get encoding() {
+      return streamProperty(encoderStreams, this, 'TextEncoderStream', 'encoding', arguments);
+    }
+
+    get readable() {
+      return streamProperty(encoderStreams, this, 'TextEncoderStream', 'readable', arguments);
+    }
+
+    get writable() {
+      return streamProperty(encoderStreams, this, 'TextEncoderStream', 'writable', arguments);
+    }
+  }
+
+  defineInterface(TextEncoderStream, 'TextEncoderStream', undefined);
+
+
 
   // ------------------------------------------------------------------
   // structuredClone, MessageEvent, MessageChannel, MessagePort (HTML
@@ -3656,8 +4019,7 @@ R"FORGEJS(    let size = 1;
     return new DOMException(message, 'DataCloneError');
   }
 
-)FORGEJS",
-R"FORGEJS(  // A frozen array of `list`'s items (FrozenArray<T>), made without the
+  // A frozen array of `list`'s items (FrozenArray<T>), made without the
   // array iterator or any setter user code can put on Array.prototype.
   function frozenArray(list) {
     const array = [];
@@ -3770,7 +4132,8 @@ R"FORGEJS(  // A frozen array of `list`'s items (FrozenArray<T>), made without t
   function deserializeMessage(message, where, out) {
     const savedAdopting = adoptingPorts;
     const savedAdopted = adoptedPorts;
-    adoptingPorts = message.ports;
+)FORGEJS",
+R"FORGEJS(    adoptingPorts = message.ports;
     adoptedPorts = newList();
 
     try {
@@ -3901,8 +4264,7 @@ R"FORGEJS(  // A frozen array of `list`'s items (FrozenArray<T>), made without t
         this.#origin = origin;
         this.#lastEventId = lastEventId;
         this.#source = source;
-)FORGEJS",
-R"FORGEJS(        this.#ports = portList;
+        this.#ports = portList;
       }
     }
   }
@@ -4028,7 +4390,8 @@ R"FORGEJS(        this.#ports = portList;
 
   internals.adoptPort = (index) => {
     const port = makePort(adoptingPorts[index]);
-    listAppend(adoptedPorts, port);
+)FORGEJS",
+R"FORGEJS(    listAppend(adoptedPorts, port);
     return port;
   };
 
@@ -4180,8 +4543,7 @@ R"FORGEJS(        this.#ports = portList;
       const record = portStateOf(this);
 
       if (record === undefined) {
-)FORGEJS",
-R"FORGEJS(        return notBranded('MessagePort', 'onmessage=', this, arguments);
+        return notBranded('MessagePort', 'onmessage=', this, arguments);
       }
 
       setEventHandler(this, 'message', value);
@@ -4285,7 +4647,8 @@ R"FORGEJS(        return notBranded('MessagePort', 'onmessage=', this, arguments
 
   // The application/x-www-form-urlencoded parser, into a list of pairs.
   function parseForm(input) {
-    const strings = formParse(input);
+)FORGEJS",
+R"FORGEJS(    const strings = formParse(input);
     const list = newList();
 
     for (let i = 0; i + 1 < strings.length; i += 2) {
@@ -4425,8 +4788,7 @@ R"FORGEJS(        return notBranded('MessagePort', 'onmessage=', this, arguments
 
     set hostname(value) {
       setUrlPart(this, kSetHostname, 'hostname', value, arguments);
-)FORGEJS",
-R"FORGEJS(    }
+    }
 
     get port() {
       const record = WeakMapGet(urlRecords, this);
@@ -4530,7 +4892,8 @@ R"FORGEJS(    }
       throw typeError(`${where}: each pair needs exactly two items, not ${items.length}.`);
     }
 
-    return { __proto__: null, name: toUSVString(items[0]), value: toUSVString(items[1]) };
+)FORGEJS",
+R"FORGEJS(    return { __proto__: null, name: toUSVString(items[0]), value: toUSVString(items[1]) };
   }
 
   // The items of an iterable, read with the @@iterator method the caller
@@ -4684,8 +5047,7 @@ R"FORGEJS(    }
       requireArguments(arguments.length, 1, 'URLSearchParams.delete');
       name = toUSVString(name);
       value = value === undefined ? undefined : toUSVString(value);
-)FORGEJS",
-R"FORGEJS(      const kept = newList();
+      const kept = newList();
 
       for (let i = 0; i < params.list.length; i++) {
         const pair = params.list[i];
@@ -4813,7 +5175,8 @@ R"FORGEJS(      const kept = newList();
         return notBranded('URLSearchParams', 'forEach', this, arguments);
       }
 
-      requireArguments(arguments.length, 1, 'URLSearchParams.forEach');
+)FORGEJS",
+R"FORGEJS(      requireArguments(arguments.length, 1, 'URLSearchParams.forEach');
 
       if (typeof callback !== 'function') {
         throw typeError('URLSearchParams.forEach: the callback is not a function.');
@@ -4942,8 +5305,7 @@ R"FORGEJS(      const kept = newList();
   const kSpecialSchemeList = ['ftp', 'file', 'http', 'https', 'ws', 'wss'];
   const kComponentNames = ['protocol', 'username', 'password', 'hostname', 'port', 'pathname', 'search', 'hash'];
 
-)FORGEJS",
-R"FORGEJS(  const kFullWildcardRegexp = '.*';
+  const kFullWildcardRegexp = '.*';
   const kIdStart = /^[$_\p{ID_Start}]$/u;
   const kIdContinue = /^[$_\u200C\u200D\p{ID_Continue}]$/u;
   const kAsciiDigit = /^[0-9]$/;
@@ -5065,7 +5427,8 @@ R"FORGEJS(  const kFullWildcardRegexp = '.*';
         let namePosition = nameStart;
 
         while (namePosition < length) {
-          const c = StringPrototypeCodePointAt(input, namePosition);
+)FORGEJS",
+R"FORGEJS(          const c = StringPrototypeCodePointAt(input, namePosition);
 
           if (!isValidNameCodePoint(c, namePosition === nameStart)) {
             break;
@@ -5258,8 +5621,7 @@ R"FORGEJS(  const kFullWildcardRegexp = '.*';
     };
 
     const tryConsumeRegexpOrWildcard = (nameToken) => {
-)FORGEJS",
-R"FORGEJS(      const token = tryConsume(kTokenRegexp);
+      const token = tryConsume(kTokenRegexp);
       return nameToken === null && token === null ? tryConsume(kTokenAsterisk) : token;
     };
 
@@ -5380,7 +5742,8 @@ R"FORGEJS(      const token = tryConsume(kTokenRegexp);
         let prefix = charToken !== null ? charToken.value : '';
 
         if (prefix !== '' && prefix !== options.prefix) {
-          pending += prefix;
+)FORGEJS",
+R"FORGEJS(          pending += prefix;
           prefix = '';
         }
 
@@ -5517,8 +5880,7 @@ R"FORGEJS(      const token = tryConsume(kTokenRegexp);
         result += `(${segmentWildcard})`;
       } else if (part.type === kPartFullWildcard) {
         if (!customName && (previous === null || previous.type === kPartFixedText ||
-)FORGEJS",
-R"FORGEJS(                            previous.modifier !== kModifierNone || needsGrouping || part.prefix !== '')) {
+                            previous.modifier !== kModifierNone || needsGrouping || part.prefix !== '')) {
           result += '*';
         } else {
           result += `(${kFullWildcardRegexp})`;
@@ -5624,7 +5986,8 @@ R"FORGEJS(                            previous.modifier !== kModifierNone || nee
         return true;
       }
 
-      if (tokens[tokenIndex].value !== '?') {
+)FORGEJS",
+R"FORGEJS(      if (tokens[tokenIndex].value !== '?') {
         return false;
       }
 
@@ -5764,8 +6127,7 @@ R"FORGEJS(                            previous.modifier !== kModifierNone || nee
 
         case kStateUsername:
           if (isNonSpecialPatternChar(tokenIndex, ':')) {
-)FORGEJS",
-R"FORGEJS(            changeState(kStatePassword, 1);
+            changeState(kStatePassword, 1);
           } else if (isNonSpecialPatternChar(tokenIndex, '@')) {
             changeState(kStateHostname, 1);
           }
@@ -5884,7 +6246,8 @@ R"FORGEJS(            changeState(kStatePassword, 1);
 
     for (let i = 0; i < kComponentNames.length; i++) {
       if (base[kComponentNames[i]] !== null) {
-        result[kComponentNames[i]] = base[kComponentNames[i]];
+)FORGEJS",
+R"FORGEJS(        result[kComponentNames[i]] = base[kComponentNames[i]];
       }
     }
 
@@ -6019,8 +6382,7 @@ R"FORGEJS(            changeState(kStatePassword, 1);
   };
   const kEmptyBase = {
     __proto__: null, protocol: '', username: '', password: '', hostname: '', port: '', pathname: '',
-)FORGEJS",
-R"FORGEJS(    search: '', hash: '',
+    search: '', hash: '',
   };
 
   function isIPv6HostnamePattern(input) {
@@ -6101,7 +6463,8 @@ R"FORGEJS(    search: '', hash: '',
   // URLPatternOptions: { boolean ignoreCase = false }.
   function toURLPatternOptions(value, where) {
     const dictionary = toDictionary(value, where);
-    return dictionary === undefined ? false : !!dictionary.ignoreCase;
+)FORGEJS",
+R"FORGEJS(    return dictionary === undefined ? false : !!dictionary.ignoreCase;
   }
 
   // A plain object of a record or dictionary (properties defined, never
@@ -6241,8 +6604,7 @@ R"FORGEJS(    search: '', hash: '',
         const name = kResultMembers[i];
 
         if (name === 'password') {
-)FORGEJS",
-R"FORGEJS(          defineData(result, 'inputs', toArray(inputs));
+          defineData(result, 'inputs', toArray(inputs));
         }
 
         const component = components[name];
@@ -6342,7 +6704,8 @@ R"FORGEJS(          defineData(result, 'inputs', toArray(inputs));
   // a Window can convert them to timestamps; Forge's global is not one.
   const kTimingAttributes = {
     __proto__: null, navigationStart: true, unloadEventStart: true, unloadEventEnd: true,
-    redirectStart: true, redirectEnd: true, fetchStart: true, domainLookupStart: true,
+)FORGEJS",
+R"FORGEJS(    redirectStart: true, redirectEnd: true, fetchStart: true, domainLookupStart: true,
     domainLookupEnd: true, connectStart: true, connectEnd: true, secureConnectionStart: true,
     requestStart: true, responseStart: true, responseEnd: true, domLoading: true,
     domInteractive: true, domContentLoadedEventStart: true, domContentLoadedEventEnd: true,
@@ -6469,8 +6832,7 @@ R"FORGEJS(          defineData(result, 'inputs', toArray(inputs));
 
   // A stable sort by startTime (a merge sort over the list).
   function sortByStartTime(list) {
-)FORGEJS",
-R"FORGEJS(    const count = list.length;
+    const count = list.length;
     let from = listCopy(list, undefined);
     let to = newList();
 
@@ -6583,7 +6945,8 @@ R"FORGEJS(    const count = list.length;
       const observers = listCopy(registeredObservers, undefined);
 
       for (let i = 0; i < observers.length; i++) {
-        const observer = observers[i].observer;
+)FORGEJS",
+R"FORGEJS(        const observer = observers[i].observer;
         const state = WeakMapGet(observerStates, observer);
         const entries = state.buffer;
 
@@ -6724,8 +7087,7 @@ R"FORGEJS(    const count = list.length;
                                "'entryTypes' and 'type'.", 'InvalidModificationError');
       }
 
-)FORGEJS",
-R"FORGEJS(      state.requiresDroppedEntries = true;
+      state.requiresDroppedEntries = true;
       let registration = registrationOf(this);
 
       if (state.type === 'multiple') {
@@ -6845,7 +7207,8 @@ R"FORGEJS(      state.requiresDroppedEntries = true;
 
     getEntries() {
       const entries = WeakMapGet(observerEntryLists, this);
-      return entries !== undefined ? filterEntries(entries, undefined, undefined)
+)FORGEJS",
+R"FORGEJS(      return entries !== undefined ? filterEntries(entries, undefined, undefined)
         : notBranded('PerformanceObserverEntryList', 'getEntries', this, arguments);
     }
 
@@ -6972,8 +7335,7 @@ R"FORGEJS(      state.requiresDroppedEntries = true;
           const end = dictionary.end;
           options.end = end === undefined ? undefined : toMarkOrTime(end, `${where}: 'end'`);
           const start = dictionary.start;
-)FORGEJS",
-R"FORGEJS(          options.start = start === undefined ? undefined : toMarkOrTime(start, `${where}: 'start'`);
+          options.start = start === undefined ? undefined : toMarkOrTime(start, `${where}: 'start'`);
         }
       } else {
         startString = `${startOrMeasureOptions}`;
@@ -7063,7 +7425,8 @@ R"FORGEJS(          options.start = start === undefined ? undefined : toMarkOrTi
   ObjectFreeze(performanceObject);
 
   // ------------------------------------------------------------------
-  // crypto (Web Cryptography API), Phase 10.6
+)FORGEJS",
+R"FORGEJS(  // crypto (Web Cryptography API), Phase 10.6
   // ------------------------------------------------------------------
 
   // Digests, by normalized name (the algorithms registered for "digest").
@@ -7206,8 +7569,7 @@ R"FORGEJS(          options.start = start === undefined ? undefined : toMarkOrTi
     }
 
     let decoded;
-)FORGEJS",
-R"FORGEJS(    try {
+    try {
       decoded = Uint8ArrayFromBase64(encoded, base64UrlOptions);
     } catch {
       throw new DOMException('Invalid base64url key.', 'DataError');
@@ -7293,7 +7655,8 @@ R"FORGEJS(    try {
       return key;
     }
     const hashValue = isObject(algorithm) ? algorithm.hash : undefined;
-    if (hashValue === undefined) {
+)FORGEJS",
+R"FORGEJS(    if (hashValue === undefined) {
       throw typeError('HMAC requires a hash.');
     }
     const requested = algorithm.length;
@@ -7403,8 +7766,7 @@ R"FORGEJS(    try {
 
   function notYetSupported(operation, count, required) {
     return settleInTask(() => {
-)FORGEJS",
-R"FORGEJS(      requireArguments(count, required, `SubtleCrypto.${operation}`);
+      requireArguments(count, required, `SubtleCrypto.${operation}`);
       throw new DOMException(`SubtleCrypto.${operation}: no algorithm supports this operation yet ` +
                              '(Forge Phase 10.6.1).', 'NotSupportedError');
     });
@@ -7503,7 +7865,8 @@ R"FORGEJS(      requireArguments(count, required, `SubtleCrypto.${operation}`);
     deriveKey(algorithm, baseKey, derivedKeyType, extractable, keyUsages) {
       return this === subtleObject ? notYetSupported('deriveKey', arguments.length, 5)
         : subtleNotBranded('deriveKey', this, arguments);
-    }
+)FORGEJS",
+R"FORGEJS(    }
 
     deriveBits(algorithm, baseKey, length = undefined) {
       return this === subtleObject ? notYetSupported('deriveBits', arguments.length, 2)
@@ -7635,8 +7998,7 @@ R"FORGEJS(      requireArguments(count, required, `SubtleCrypto.${operation}`);
   defineInterface(Crypto, 'Crypto', undefined);
   const cryptoObject = ObjectFreeze(createPlatformObject(Crypto.prototype, kPlatformObject));
 
-)FORGEJS",
-R"FORGEJS(  // The global attributes: `performance` ([Replaceable]) and `crypto`
+  // The global attributes: `performance` ([Replaceable]) and `crypto`
   // ([SameObject], read-only).
   const performanceAttributes = {
     get performance() {

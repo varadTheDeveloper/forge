@@ -949,6 +949,44 @@ declare global {
     abort(reason?: unknown): Promise<void>;
   }
 
+  interface Transformer<I, O> {
+    start?(controller: TransformStreamDefaultController<O>): void | PromiseLike<void>;
+    transform?(chunk: I, controller: TransformStreamDefaultController<O>): void | PromiseLike<void>;
+    flush?(controller: TransformStreamDefaultController<O>): void | PromiseLike<void>;
+    cancel?(reason?: unknown): void | PromiseLike<void>;
+  }
+
+  class TransformStreamDefaultController<O = unknown> {
+    private constructor();
+    readonly desiredSize: number | null;
+    enqueue(chunk?: O): void;
+    error(reason?: unknown): void;
+    terminate(): void;
+  }
+
+  class TransformStream<I = unknown, O = I> {
+    constructor(transformer?: Transformer<I, O>, writableStrategy?: QueuingStrategy<I>,
+                readableStrategy?: QueuingStrategy<O>);
+    readonly readable: ReadableStream<O>;
+    readonly writable: WritableStream<I>;
+  }
+
+  class TextEncoderStream {
+    constructor();
+    readonly encoding: "utf-8";
+    readonly readable: ReadableStream<Uint8Array>;
+    readonly writable: WritableStream<string>;
+  }
+
+  class TextDecoderStream {
+    constructor(label?: string, options?: TextDecoderOptions);
+    readonly encoding: string;
+    readonly fatal: boolean;
+    readonly ignoreBOM: boolean;
+    readonly readable: ReadableStream<string>;
+    readonly writable: WritableStream<ForgeBufferSource>;
+  }
+
   type BlobPart = ForgeBufferSource | Blob | string;
   type EndingType = "transparent" | "native";
 

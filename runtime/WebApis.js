@@ -3627,6 +3627,367 @@
 
   defineInterface(WritableStream, 'WritableStream', undefined);
 
+  // ------------------------------------------------------------------
+  // Phase 10.8: transform streams with default controllers.
+  // ------------------------------------------------------------------
+
+  const transformStates = new WeakMapCtor();
+  const transformControllers = new WeakMapCtor();
+  const transformDesiredSize = uncurryThis(
+    ObjectGetOwnPropertyDescriptor(ReadableStreamDefaultController.prototype, 'desiredSize').get);
+
+  function clearTransformAlgorithms(state) {
+    state.transformer = state.transform = state.flush = state.cancel = undefined;
+  }
+
+  function setTransformBackpressure(state, backpressure) {
+    if (state.backpressure === backpressure) {
+      return;
+    }
+    state.change.resolve(undefined);
+    state.change = streamPromise();
+    state.backpressure = backpressure;
+  }
+
+  function errorTransformWritable(state, reason) {
+    clearTransformAlgorithms(state);
+    errorWritable(state.output, reason);
+    setTransformBackpressure(state, false);
+  }
+
+  function errorTransform(state, reason) {
+    endReadable(state.input, true, reason);
+    errorTransformWritable(state, reason);
+  }
+
+  function enqueueTransform(state, chunk) {
+    const input = state.input;
+    if (input.status !== 'readable' || input.closing) {
+      throw typeError('The transform stream cannot accept chunks.');
+    }
+    try {
+      enqueueReadable(input.controller, chunk);
+    } catch (error) {
+      errorTransformWritable(state, error);
+      throw error;
+    }
+
+    // Outstanding reads constitute demand even at a zero high water mark.
+    if (!input.reads.length && input.mark <= input.total) {
+      setTransformBackpressure(state, true);
+    }
+  }
+
+  async function writeTransform(state, chunk) {
+    if (state.backpressure) {
+      await state.change.promise;
+    }
+    if (state.output.status !== 'writable') {
+      throw state.output.reason;
+    }
+    try {
+      if (state.transform === undefined) {
+        enqueueTransform(state, chunk);
+      } else {
+        await ReflectApply(state.transform, state.transformer, [chunk, state.controller]);
+      }
+    } catch (error) {
+      errorTransform(state, error);
+      throw error;
+    }
+  }
+
+  async function finishTransform(state, operation, reason, request) {
+    const { transformer, flush, cancel, input, output } = state;
+    clearTransformAlgorithms(state);
+    try {
+      if (operation === 'close') {
+        if (flush !== undefined) {
+          await ReflectApply(flush, transformer, [state.controller]);
+        }
+        if (input.status === 'errored') {
+          throw input.reason;
+        }
+        if (input.status === 'readable' && !input.closing) {
+          closeReadable(input.controller);
+        }
+      } else {
+        if (cancel !== undefined) {
+          await ReflectApply(cancel, transformer, [reason]);
+        }
+        if (operation === 'abort') {
+          if (input.status === 'errored') {
+            throw input.reason;
+          }
+          endReadable(input, true, reason);
+        } else {
+          if (output.status === 'errored' || output.status === 'erroring') {
+            throw output.reason;
+          }
+          errorWritable(output, reason);
+        }
+      }
+      request.resolve(undefined);
+    } catch (error) {
+      errorTransform(state, error);
+      request.reject(error);
+    } finally {
+      setTransformBackpressure(state, false);
+    }
+  }
+
+  // Publish the shared completion promise before invoking user callbacks.
+  function finishTransformOnce(state, operation, reason) {
+    if (state.finish === undefined) {
+      state.finish = streamPromise();
+      finishTransform(state, operation, reason, state.finish);
+    }
+    return state.finish.promise;
+  }
+
+  class TransformStreamDefaultController {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get desiredSize() {
+      const state = WeakMapGet(transformControllers, this);
+      if (state === undefined) {
+        return notBranded('TransformStreamDefaultController', 'desiredSize', this, arguments);
+      }
+      return transformDesiredSize(state.input.controller);
+    }
+
+    enqueue(chunk = undefined) {
+      const state = WeakMapGet(transformControllers, this);
+      if (state === undefined) {
+        return notBranded('TransformStreamDefaultController', 'enqueue', this, arguments);
+      }
+      enqueueTransform(state, chunk);
+    }
+
+    error(reason = undefined) {
+      const state = WeakMapGet(transformControllers, this);
+      if (state === undefined) {
+        return notBranded('TransformStreamDefaultController', 'error', this, arguments);
+      }
+      errorTransform(state, reason);
+    }
+
+    terminate() {
+      const state = WeakMapGet(transformControllers, this);
+      if (state === undefined) {
+        return notBranded('TransformStreamDefaultController', 'terminate', this, arguments);
+      }
+      const input = state.input;
+      if (input.status === 'readable' && !input.closing) {
+        closeReadable(input.controller);
+      }
+      errorTransformWritable(state, typeError('The transform stream was terminated.'));
+    }
+  }
+
+  defineInterface(TransformStreamDefaultController, 'TransformStreamDefaultController', undefined);
+
+  class TransformStream {
+    constructor(transformer = undefined, writableStrategy = undefined, readableStrategy = undefined) {
+      const options = toDictionary(transformer, 'TransformStream') ?? ObjectCreate(null);
+      const cancel = streamCallback(options.cancel, 'cancel');
+      const flush = streamCallback(options.flush, 'flush');
+      const readableType = options.readableType;
+      const start = streamCallback(options.start, 'start');
+      const transform = streamCallback(options.transform, 'transform');
+      const writableType = options.writableType;
+      const writableOptions = streamStrategy(writableStrategy, 1);
+      const readableOptions = streamStrategy(readableStrategy, 0);
+      if (readableType !== undefined || writableType !== undefined) {
+        throw rangeError('Only default transform streams are supported.');
+      }
+
+      const self = platformObject(new.target, TransformStream.prototype);
+      const controller = platformObject(undefined, TransformStreamDefaultController.prototype);
+      const started = streamPromise();
+      const state = {
+        __proto__: null, transformer: options, controller, transform, flush, cancel,
+        backpressure: true, change: streamPromise(), finish: undefined,
+      };
+      WeakMapSet(transformStates, self, state);
+      WeakMapSet(transformControllers, controller, state);
+
+      state.writable = new WritableStream({
+        __proto__: null,
+        start() {
+          return started.promise;
+        },
+        write(chunk) {
+          return writeTransform(state, chunk);
+        },
+        close() {
+          return finishTransformOnce(state, 'close', undefined);
+        },
+        abort(reason) {
+          return finishTransformOnce(state, 'abort', reason);
+        },
+      }, writableOptions);
+      state.output = WeakMapGet(writableStates, state.writable);
+
+      state.readable = new ReadableStream({
+        __proto__: null,
+        start() {
+          return started.promise;
+        },
+        pull() {
+          setTransformBackpressure(state, false);
+          return state.change.promise;
+        },
+        cancel(reason) {
+          return finishTransformOnce(state, 'cancel', reason);
+        },
+      }, readableOptions);
+      state.input = WeakMapGet(readableStates, state.readable);
+
+      // The writable sink's abort callback runs after the active write.
+      // Wake a blocked write when abort begins so both can settle.
+      signalFollow(writableSignal(state.output.abortController), () => {
+        setTransformBackpressure(state, false);
+      }, undefined);
+
+      try {
+        started.resolve(start === undefined ? undefined : ReflectApply(start, options, [controller]));
+      } catch (error) {
+        started.reject(error);
+        clearTransformAlgorithms(state);
+        throw error;
+      }
+      return self;
+    }
+
+    get readable() {
+      const state = WeakMapGet(transformStates, this);
+      return state === undefined
+        ? notBranded('TransformStream', 'readable', this, arguments) : state.readable;
+    }
+
+    get writable() {
+      const state = WeakMapGet(transformStates, this);
+      return state === undefined
+        ? notBranded('TransformStream', 'writable', this, arguments) : state.writable;
+    }
+  }
+
+  defineInterface(TransformStream, 'TransformStream', undefined);
+
+  // Encoding streams reuse the decoder's partial sequence and BOM state.
+  const decoderStreams = new WeakMapCtor();
+  const encoderStreams = new WeakMapCtor();
+  const decodeStreamChunk = uncurryThis(TextDecoder.prototype.decode);
+
+  function streamProperty(records, receiver, name, property, args) {
+    const record = WeakMapGet(records, receiver);
+    return record === undefined ? notBranded(name, property, receiver, args) : record[property];
+  }
+
+  class TextDecoderStream {
+    constructor(label = undefined, options = undefined) {
+      const decoder = new TextDecoder(label, options);
+      const settings = WeakMapGet(textDecoders, decoder);
+      const self = platformObject(new.target, TextDecoderStream.prototype);
+      const stream = new TransformStream({
+        __proto__: null,
+        transform(chunk, controller) {
+          if (!isBufferSource(chunk)) {
+            throw typeError('Expected bytes for TextDecoderStream.');
+          }
+          const text = decodeStreamChunk(decoder, chunk, { __proto__: null, stream: true });
+          if (text.length) {
+            enqueueTransform(WeakMapGet(transformControllers, controller), text);
+          }
+        },
+        flush(controller) {
+          const text = decodeStreamChunk(decoder);
+          if (text.length) {
+            enqueueTransform(WeakMapGet(transformControllers, controller), text);
+          }
+        },
+      });
+      const { readable, writable } = WeakMapGet(transformStates, stream);
+      WeakMapSet(decoderStreams, self, {
+        __proto__: null, readable, writable, encoding: settings.name,
+        fatal: settings.fatal, ignoreBOM: settings.ignoreBOM,
+      });
+      return self;
+    }
+
+    get encoding() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'encoding', arguments);
+    }
+
+    get fatal() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'fatal', arguments);
+    }
+
+    get ignoreBOM() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'ignoreBOM', arguments);
+    }
+
+    get readable() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'readable', arguments);
+    }
+
+    get writable() {
+      return streamProperty(decoderStreams, this, 'TextDecoderStream', 'writable', arguments);
+    }
+  }
+
+  defineInterface(TextDecoderStream, 'TextDecoderStream', undefined);
+
+  class TextEncoderStream {
+    constructor() {
+      const self = platformObject(new.target, TextEncoderStream.prototype);
+      let pending = '';
+      const stream = new TransformStream({
+        __proto__: null,
+        transform(chunk, controller) {
+          // A leading surrogate at a chunk boundary can pair with the next
+          // chunk. Keep it until another code unit or end of input arrives.
+          let text = pending + `${chunk}`;
+          const last = StringPrototypeCodePointAt(text, text.length - 1);
+          pending = '';
+          if (last >= 0xd800 && last <= 0xdbff) {
+            pending = StringPrototypeSlice(text, -1);
+            text = StringPrototypeSlice(text, 0, -1);
+          }
+          if (text.length) {
+            enqueueTransform(WeakMapGet(transformControllers, controller), utf8Encode(text));
+          }
+        },
+        flush(controller) {
+          if (pending.length) {
+            enqueueTransform(WeakMapGet(transformControllers, controller), utf8Encode(pending));
+          }
+        },
+      });
+      const { readable, writable } = WeakMapGet(transformStates, stream);
+      WeakMapSet(encoderStreams, self, { __proto__: null, readable, writable, encoding: 'utf-8' });
+      return self;
+    }
+
+    get encoding() {
+      return streamProperty(encoderStreams, this, 'TextEncoderStream', 'encoding', arguments);
+    }
+
+    get readable() {
+      return streamProperty(encoderStreams, this, 'TextEncoderStream', 'readable', arguments);
+    }
+
+    get writable() {
+      return streamProperty(encoderStreams, this, 'TextEncoderStream', 'writable', arguments);
+    }
+  }
+
+  defineInterface(TextEncoderStream, 'TextEncoderStream', undefined);
+
+
 
   // ------------------------------------------------------------------
   // structuredClone, MessageEvent, MessageChannel, MessagePort (HTML
