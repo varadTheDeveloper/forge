@@ -453,6 +453,8 @@ $cases = @(
      Has = @("headers done:", " 0 failed"); Not = @("HEADERS FAIL", "Uncaught") },
   @{ Name = "headers-edge (11)"; File = "web-headers-edge.js"; Exit = 0; MaxSeconds = 30;
      Has = @("headers-edge done:", " 0 failed"); Not = @("HEADERS-EDGE FAIL", "Uncaught") },
+  @{ Name = "response (11)"; File = "web-response.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("response done:", " 0 failed"); Not = @("RESPONSE FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

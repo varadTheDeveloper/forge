@@ -116,6 +116,7 @@ const char* const kWebApiGlobalNames[] = {
     "DecompressionStream",
     // Phase 11
     "Headers",
+    "Response",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);

@@ -766,6 +766,7 @@
   }
 
   async function cancelReadable(state, reason) {
+    state.disturbed = true;
     if (state.status === 'errored') {
       throw state.reason;
     }
@@ -782,6 +783,7 @@
       if (state === undefined) {
         throw typeError('The reader has been released.');
       }
+      state.disturbed = true;
       if (state.status === 'errored') {
         throw state.reason;
       }
@@ -1188,6 +1190,7 @@
       if (state === undefined) {
         throw typeError('The reader has been released.');
       }
+      state.disturbed = true;
       if (state.status === 'errored') {
         throw state.reason;
       }
@@ -1366,7 +1369,7 @@
         __proto__: null, source, controller, cancel, pull, size, mark: highWaterMark,
         bytes, allocate: bytes ? chunkSize : undefined, request: undefined,
         queue: streamQueue(), reads: streamQueue(), total: 0, reader: undefined,
-        status: 'readable', started: false, closing: false, pulling: false, again: false,
+        status: 'readable', disturbed: false, started: false, closing: false, pulling: false, again: false,
       };
       WeakMapSet(readableStates, self, state);
       WeakMapSet(bytes ? byteControllers : defaultControllers, controller, state);
@@ -1606,6 +1609,7 @@
   let serializeBlob;
   let deserializeBlob;
   const blobs = new WeakMapCtor();
+  const formDataRecords = new WeakMapCtor();
   const blobUrls = new MapCtor();
 
   {
@@ -2008,7 +2012,7 @@
 
     // FormData -> live list of { name, value }, where value is a USVString
     // or a File. Entries and the list itself never escape to script.
-    const formDataRecords = new WeakMapCtor();
+
 
     // FormData iterator -> { list, index, kind }.
     const formDataIterators = new WeakMapCtor();
@@ -2447,6 +2451,7 @@
     function storeHeader(state, rawName, rawValue, replace) {
       const name = normalizeName(rawName);
       const value = normalizeValue(rawValue);
+      if (state.immutable) throw typeError('Headers are immutable.');
       let entry = MapGet(state.map, name);
       if (replace || entry === undefined) {
         entry = { combined: value, cookies: undefined };
@@ -2566,7 +2571,7 @@
       constructor(init = undefined) {
         const pairs = init === undefined ? undefined : convertInit(init);
         const self = platformObject(new.target, Headers.prototype);
-        const state = { map: new MapCtor(), cache: undefined };
+        const state = { __proto__: null, map: new MapCtor(), cache: undefined, immutable: false };
         if (pairs !== undefined) {
           for (let i = 0; i < pairs.length; ++i) {
             const pair = pairs[i];
@@ -2622,7 +2627,9 @@
           return notBranded('Headers', 'delete', this, arguments);
         }
         requireArguments(arguments.length, 1, "Headers.delete");
-        if (MapDelete(state.map, normalizeName(byteString(name))))
+        const key = normalizeName(byteString(name));
+        if (state.immutable) throw typeError('Headers are immutable.');
+        if (MapDelete(state.map, key))
           state.cache = undefined;
       }
 
@@ -2696,9 +2703,329 @@
     });
 
     defineInterface(Headers, 'Headers', undefined);
+
+    const BodyBlob = global.Blob;
+    const BodyFormData = global.FormData;
+    const bodyBlobStream = uncurryThis(BodyBlob.prototype.stream);
+    const bodyFormAppend = uncurryThis(BodyFormData.prototype.append);
+    const bodyHeaderGet = uncurryThis(Headers.prototype.get);
+    const bodyTee = uncurryThis(ReadableStream.prototype.tee);
+    const bodyRead = uncurryThis(ReadableStreamDefaultReader.prototype.read);
+    const bodySet = uncurryThis(Uint8ArrayCtor.prototype.set);
+    const bodyIndexOf = uncurryThis(String.prototype.indexOf);
+
+    function bodyUnusable(stream) {
+      if (stream === null) return false;
+      const state = WeakMapGet(readableStates, stream);
+      return state.reader !== undefined || state.disturbed;
+    }
+
+    function extractBody(body) {
+      const result = { __proto__: null, stream: null, type: null };
+      if (body === null || body === undefined) return result;
+
+      if (WeakMapGet(readableStates, body) !== undefined) {
+        if (bodyUnusable(body)) throw typeError("Body stream is locked or disturbed");
+        result.stream = body;
+        return result;
+      }
+
+      let bytes;
+      if (isBufferSource(body)) {
+        bytes = new Uint8ArrayCtor(copyBufferSource(body));
+      } else if (WeakMapGet(blobs, body) !== undefined) {
+        result.type = WeakMapGet(blobs, body).type || null;
+        result.stream = bodyBlobStream(body);
+        return result;
+      } else if (WeakMapGet(formDataRecords, body) !== undefined) {
+        throw typeError("Multipart FormData bodies are not supported");
+      } else {
+        let string;
+        if (WeakMapGet(searchParamsRecords, body) !== undefined) {
+          string = bodyParamsString(body);
+          result.type = "application/x-www-form-urlencoded;charset=UTF-8";
+        } else {
+          string = toUSVString(body);
+          result.type = "text/plain;charset=UTF-8";
+        }
+        bytes = utf8Encode(string);
+      }
+
+      result.stream = new ReadableStream({
+        __proto__: null, type: "bytes",
+        start(controller) {
+          if (typedLength(bytes) !== 0) enqueueByteChunk(controller, bytes);
+          closeByteStream(controller);
+        }
+      });
+      return result;
+    }
+
+    function bodyUsed(state) {
+      return state.stream !== null && WeakMapGet(readableStates, state.stream).disturbed;
+    }
+
+    async function bodyReadBytes(stream) {
+      if (stream === null) return new Uint8ArrayCtor(0);
+      if (bodyUnusable(stream)) throw typeError("Body stream is locked or disturbed");
+
+      const reader = new ReadableStreamDefaultReader(stream);
+      const chunks = newList();
+      let total = 0;
+      // Fetch retains the reader lock after successful or failed consumption.
+      for (;;) {
+        const { done, value } = await bodyRead(reader);
+        if (done) break;
+        if (typedKind(value) !== "Uint8Array")
+          throw typeError("Body stream chunk must be a Uint8Array");
+        const chunk = new Uint8ArrayCtor(copyBufferSource(value));
+        total += typedLength(chunk);
+        if (total > 9007199254740991) throw typeError("Body is too large");
+        listAppend(chunks, chunk);
+      }
+
+      if (chunks.length === 1) return chunks[0];
+      const bytes = new Uint8ArrayCtor(total);
+      let offset = 0;
+      for (let i = 0; i < chunks.length; ++i) {
+        bodySet(bytes, chunks[i], offset);
+        offset += typedLength(chunks[i]);
+      }
+      return bytes;
+    }
+
+    function bodyHTTPWhitespace(code) {
+      return code === 9 || code === 10 || code === 13 || code === 32;
+    }
+
+    function bodyMimeEssence(type) {
+      let start = 0;
+      let end = bodyIndexOf(type, ";");
+      if (end < 0) end = type.length;
+      while (start < end && bodyHTTPWhitespace(StringCharCodeAt(type, start))) ++start;
+      while (end > start && bodyHTTPWhitespace(StringCharCodeAt(type, end - 1))) --end;
+      return StringPrototypeToLowerCase(StringPrototypeSlice(type, start, end));
+    }
+
+    async function consumeBody(state, kind) {
+      const bytes = await bodyReadBytes(state.stream);
+      if (kind === "arrayBuffer") return typedArrayBuffer(bytes);
+      if (kind === "bytes") return bytes;
+
+      if (kind === "blob" || kind === "formData") {
+        const type = bodyHeaderGet(state.headers, "content-type") || "";
+        if (kind === "blob") return new BodyBlob([bytes], { __proto__: null, type });
+        if (bodyMimeEssence(type) !== "application/x-www-form-urlencoded")
+          throw typeError("Only URL-encoded form data is supported");
+
+        // Preserve the BOM and prevent URLSearchParams stripping a leading '?'.
+        const decoder = new TextDecoder("utf-8", { __proto__: null, ignoreBOM: true });
+        const params = new URLSearchParams("&" + decodeStreamChunk(decoder, bytes));
+        const form = new BodyFormData();
+        bodyParamsEach(params, (value, name) => bodyFormAppend(form, name, value));
+        return form;
+      }
+
+      // Default UTF-8 decoding strips exactly one leading BOM.
+      const text = decodeStreamChunk(new TextDecoder("utf-8"), bytes);
+      if (kind === "text") return text;
+      if (kind === "json") return JSONParse(text);
+      throw typeError("Unknown body consumption kind");
+    }
+
+    function cloneBody(state) {
+      const stream = state.stream;
+      if (stream === null) return null;
+      if (bodyUnusable(stream)) throw typeError("Body stream is locked or disturbed");
+      const branches = bodyTee(stream);
+      state.stream = branches[0];
+      return branches[1];
+    }
+
+    const responses = new WeakMapCtor();
+
+    function copyHeaders(headers) {
+      const copy = new Headers();
+      const source = WeakMapGet(headersSlots, headers);
+      const target = WeakMapGet(headersSlots, copy);
+      const rows = sortedHeaders(source);
+      for (let i = 0; i < rows.length; i++) {
+        storeHeader(target, rows[i][0], rows[i][1], false);
+      }
+      target.immutable = source.immutable;
+      return copy;
+    }
+
+    function responseInit(init) {
+      const options = toDictionary(init, 'Response');
+      const headers = new Headers(options?.headers);
+      const code = options?.status;
+      const status = code === undefined ? 200 : toUnsignedLong(code) & 65535;
+      const text = options?.statusText;
+      const statusText = text === undefined ? '' : byteString(text);
+      if (status < 200 || status > 599) {
+        throw rangeError('Response status must be between 200 and 599.');
+      }
+      for (let i = 0; i < statusText.length; i++) {
+        const c = StringCharCodeAt(statusText, i);
+        if ((c < 32 && c !== 9) || c === 127) throw typeError('Invalid status text.');
+      }
+      return { __proto__: null, headers, status, statusText, type: 'default', stream: null };
+    }
+
+    function initializeResponse(target, body, init, json) {
+      const state = responseInit(init);
+      if (body !== null && body !== undefined) {
+        if (state.status === 204 || state.status === 205 || state.status === 304) {
+          throw typeError('This status forbids a response body.');
+        }
+        const extracted = extractBody(body);
+        state.stream = extracted.stream;
+        const type = json ? 'application/json' : extracted.type;
+        const headers = WeakMapGet(headersSlots, state.headers);
+        if (type && !MapHas(headers.map, 'content-type')) {
+          storeHeader(headers, 'content-type', type, false);
+        }
+      }
+      const self = platformObject(target, Response.prototype);
+      WeakMapSet(responses, self, state);
+      return self;
+    }
+
+    function fixedResponse(status, location) {
+      const headers = new Headers();
+      const record = WeakMapGet(headersSlots, headers);
+      if (location !== undefined) storeHeader(record, 'location', location, false);
+      record.immutable = true;
+      const self = platformObject(undefined, Response.prototype);
+      WeakMapSet(responses, self, {
+        __proto__: null, headers, status, statusText: '', type: status ? 'default' : 'error', stream: null,
+      });
+      return self;
+    }
+
+    class Response {
+      constructor(body = null, init = undefined) {
+        return initializeResponse(new.target, body, init, false);
+      }
+
+      static error() {
+        return fixedResponse(0);
+      }
+
+      static redirect(url, status = 302) {
+        requireArguments(arguments.length, 1, 'Response.redirect');
+        const input = toUSVString(url);
+        const code = toUnsignedLong(status) & 65535;
+        const parts = urlParse(input, undefined);
+        if (parts === null) throw typeError('Invalid redirect URL.');
+        if (code !== 301 && code !== 302 && code !== 303 && code !== 307 && code !== 308) {
+          throw rangeError('Invalid redirect status.');
+        }
+        return fixedResponse(code, parts[kHref]);
+      }
+
+      static json(data, init = undefined) {
+        requireArguments(arguments.length, 1, 'Response.json');
+        const json = JSONStringify(data);
+        if (json === undefined) throw typeError('Expected JSON-serializable data.');
+        return initializeResponse(undefined, json, init, true);
+      }
+
+      clone() {
+        const state = WeakMapGet(responses, this);
+        if (state === undefined) return notBranded('Response', 'clone', this, arguments);
+        const self = platformObject(undefined, Response.prototype);
+        const headers = copyHeaders(state.headers);
+        const stream = cloneBody(state);
+        WeakMapSet(responses, self, { __proto__: null, ...state, headers, stream });
+        return self;
+      }
+
+      get type() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'type', this, arguments) : state.type;
+      }
+
+      get url() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'url', this, arguments) : '';
+      }
+
+      get redirected() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'redirected', this, arguments) : false;
+      }
+
+      get status() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'status', this, arguments) : state.status;
+      }
+
+      get ok() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'ok', this, arguments) : state.status >= 200 && state.status <= 299;
+      }
+
+      get statusText() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'statusText', this, arguments) : state.statusText;
+      }
+
+      get headers() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'headers', this, arguments) : state.headers;
+      }
+
+      get body() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'body', this, arguments) : state.stream;
+      }
+
+      get bodyUsed() {
+        const state = WeakMapGet(responses, this);
+        return state === undefined ? notBranded('Response', 'bodyUsed', this, arguments) : bodyUsed(state);
+      }
+
+      async arrayBuffer() {
+        const state = WeakMapGet(responses, this);
+        if (state === undefined) return notBranded('Response', 'arrayBuffer', this, arguments);
+        return consumeBody(state, 'arrayBuffer');
+      }
+
+      async bytes() {
+        const state = WeakMapGet(responses, this);
+        if (state === undefined) return notBranded('Response', 'bytes', this, arguments);
+        return consumeBody(state, 'bytes');
+      }
+
+      async text() {
+        const state = WeakMapGet(responses, this);
+        if (state === undefined) return notBranded('Response', 'text', this, arguments);
+        return consumeBody(state, 'text');
+      }
+
+      async json() {
+        const state = WeakMapGet(responses, this);
+        if (state === undefined) return notBranded('Response', 'json', this, arguments);
+        return consumeBody(state, 'json');
+      }
+
+      async blob() {
+        const state = WeakMapGet(responses, this);
+        if (state === undefined) return notBranded('Response', 'blob', this, arguments);
+        return consumeBody(state, 'blob');
+      }
+
+      async formData() {
+        const state = WeakMapGet(responses, this);
+        if (state === undefined) return notBranded('Response', 'formData', this, arguments);
+        return consumeBody(state, 'formData');
+      }
+    }
+
+    defineInterface(Response, 'Response', undefined);
   }
-
-
 
   // ------------------------------------------------------------------
   // atob and btoa (HTML Standard)
@@ -6417,6 +6744,8 @@
     return iterator;
   }
 
+  const bodyParamsString = uncurryThis(URLSearchParams.prototype.toString);
+  const bodyParamsEach = uncurryThis(URLSearchParams.prototype.forEach);
   defineInterface(URLSearchParams, 'URLSearchParams', undefined);
 
   // @@iterator is the same function as entries (WebIDL), not enumerable.

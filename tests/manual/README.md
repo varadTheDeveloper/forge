@@ -55,3 +55,10 @@ mutation, lookup and iteration comparisons. The separate Forge suite
 `tests/web-headers-edge.js` checks Web IDL enumerable record properties and
 Fetch's comma separator for header lookup. Node 24.11.1 includes a hidden
 record property and joins repeated Cookie values with a semicolon.
+
+## In-memory Response
+
+Run `node tests/manual/response-interop.mjs path/to/forge.exe` with Node 24.
+The harness compares metadata and both cloned bodies. Two repeated-BOM
+cases use the Encoding Standard's single-BOM rule and report any difference
+from Node separately.

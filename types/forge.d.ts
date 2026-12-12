@@ -1129,6 +1129,37 @@ declare global {
     [Symbol.iterator](): IterableIterator<[string, string]>;
   }
 
+  type BodyInit = Blob | ForgeBufferSource | URLSearchParams | ReadableStream<Uint8Array> | string;
+  interface ResponseInit {
+    headers?: HeadersInit;
+    status?: number;
+    statusText?: string;
+  }
+
+  /** In-memory response. formData() currently accepts URL-encoded bodies. */
+  class Response {
+    constructor(body?: BodyInit | null, init?: ResponseInit);
+    static error(): Response;
+    static redirect(url: string | URL, status?: number): Response;
+    static json(data: unknown, init?: ResponseInit): Response;
+    readonly type: "default" | "error";
+    readonly url: string;
+    readonly redirected: boolean;
+    readonly status: number;
+    readonly ok: boolean;
+    readonly statusText: string;
+    readonly headers: Headers;
+    readonly body: ReadableStream<Uint8Array> | null;
+    readonly bodyUsed: boolean;
+    clone(): Response;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    blob(): Promise<Blob>;
+    bytes(): Promise<Uint8Array>;
+    formData(): Promise<FormData>;
+    json(): Promise<unknown>;
+    text(): Promise<string>;
+  }
+
   type FormDataEntryValue = File | string;
 
   /** An ordered list of name-value pairs. Names may repeat (Phase 10.7). */

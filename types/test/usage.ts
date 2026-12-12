@@ -176,3 +176,10 @@ const headerPairs: [string, string][] = [...copiedHeaders];
 const headerValue: string | null = copiedHeaders.get("x-test");
 // @ts-expect-error Headers require a value to append
 copiedHeaders.append("x-test");
+
+const localResponse = Response.json({ ok: true }, { status: 201, headers: copiedHeaders });
+const localBody: ReadableStream<Uint8Array> | null = localResponse.body;
+const localBytes: Promise<Uint8Array> = localResponse.clone().bytes();
+const localText: Promise<string> = new Response(new URLSearchParams("a=b")).text();
+// @ts-expect-error an arbitrary object requires Response.json()
+new Response({ data: 1 });
