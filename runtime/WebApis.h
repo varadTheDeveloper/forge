@@ -134,4 +134,8 @@ bool GetDomExceptionFields(
     JS::MutableHandleValue message,
     bool* found);
 
+/// Release pending key derivation roots after the worker pool has joined
+/// and before the JS context is destroyed.
+void ShutdownDerivations();
+
 } // namespace forge::runtime

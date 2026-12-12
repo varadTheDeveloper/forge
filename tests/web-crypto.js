@@ -853,8 +853,6 @@ promise_test("the other SubtleCrypto operations are not supported yet", async ()
   const key = {};
   const data = new Uint8Array(1);
   const calls = [
-    ["deriveKey", ["HKDF", key, "AES-GCM", false, []], 5],
-    ["deriveBits", ["HKDF", key, 256], 2],
     ["wrapKey", ["raw", key, key, "AES-KW"], 4],
     ["unwrapKey", ["raw", data, key, "AES-KW", "AES-GCM", false, []], 7],
   ];

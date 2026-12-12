@@ -1037,6 +1037,7 @@ class Runtime {
   // (Phase 7.95) and are dropped with the context.
   void Shutdown() {
     workerPool_.Shutdown();
+    forge::runtime::ShutdownDerivations();
     forge::runtime::ShutdownFs(cx_);  // Phase 8.3: pending fs jobs, while cx is alive
     timers_.Clear();
     unhandledRejections_.Clear();

@@ -125,6 +125,24 @@ void TestAesGcm()
     Check(!AesGcm(false, key, 16, iv, 12, nullptr, 0, plain, 16, 16, sealed, 31), "GCM short output");
 }
 
+void TestDerivation()
+{
+    u8 password[] = "password";
+    u8 salt[] = "salt";
+    u8 output[42] = {};
+    Derivation d = {Hash::Sha1, false, 2, password, 8, salt, 4, nullptr, 0, output, 20};
+    Check(Derive(d) && Hex(output, 20, "ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957"), "RFC 6070");
+    d.iterations = 0;
+    Check(!Derive(d), "zero PBKDF2 iterations");
+    u8 ikm[22];
+    std::memset(ikm, 0x0b, sizeof(ikm));
+    d = {Hash::Sha256, true, 0, ikm, 22, nullptr, 0, nullptr, 0, output, 42};
+    Check(Derive(d) && Hex(output, 42, "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d"
+                                      "9d201395faa4b61a96c8"), "RFC 5869 empty salt and info");
+    d.outputLength = 255 * 32 + 1;
+    Check(!Derive(d), "oversize HKDF output");
+}
+
 void TestDigests()
 {
     struct Case
@@ -166,6 +184,7 @@ int main()
 
 #if defined(_WIN32)
     TestAesGcm();
+    TestDerivation();
     TestDigests();
     TestHmac();
 #else

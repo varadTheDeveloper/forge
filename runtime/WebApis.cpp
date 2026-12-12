@@ -41,6 +41,7 @@
 #include "forge-core/memory/Vector.h"
 #include "runtime/Crypto.h"
 #include "runtime/Encoding.h"
+#include "runtime/Fs.h"
 #include "runtime/JsUtil.h"
 #include "runtime/Url.h"
 
@@ -2334,6 +2335,171 @@ bool NativeCompressionStep(JSContext* cx, unsigned argc, JS::Value* vp)
     return true;
 }
 
+// Only private, native byte copies cross the worker boundary. Roots and
+// the intrusive pending list are owned exclusively by the runtime thread.
+struct DerivationJob : forge::core::platform::IoCompletion
+{
+    JSContext* cx;
+    JS::PersistentRootedObject promise;
+    JS::PersistentRootedObject destination;
+    DerivationJob* next = nullptr;
+    DerivationJob* previous = nullptr;
+    crypto::Derivation request{};
+    bool success = false;
+
+    DerivationJob(JSContext* context, JSObject* result, JSObject* output)
+        : forge::core::platform::IoCompletion{}, cx(context), promise(context, result),
+          destination(context, output) {}
+
+    static void Clear(u8* data, size_t length) noexcept
+    {
+        if (data)
+        {
+            SecureZeroMemory(data, length);
+            js_free(data);
+        }
+    }
+
+    ~DerivationJob()
+    {
+        Clear(request.secret, request.secretLength);
+        Clear(request.salt, request.saltLength);
+        Clear(request.info, request.infoLength);
+        Clear(request.output, request.outputLength);
+    }
+};
+
+DerivationJob* g_derivations = nullptr;
+
+void RemoveDerivation(DerivationJob* job)
+{
+    if (job->previous)
+    {
+        job->previous->next = job->next;
+    }
+    else
+    {
+        g_derivations = job->next;
+    }
+    if (job->next)
+    {
+        job->next->previous = job->previous;
+    }
+    js_delete(job);
+}
+
+void DerivationCompleted(forge::core::platform::IoCompletion* self, DWORD, ULONG_PTR, bool, DWORD)
+{
+    auto* job = static_cast<DerivationJob*>(self);
+    JSContext* cx = job->cx;
+    {
+        JSAutoRealm realm(cx, job->promise);
+        if (job->success)
+        {
+            JS::AutoCheckCannotGC nogc;
+            u8* bytes = nullptr;
+            size_t length = 0;
+            job->success = JS::GetObjectAsArrayBuffer(job->destination, &length, &bytes) &&
+                           length == job->request.outputLength && bytes;
+            if (job->success)
+            {
+                memcpy(bytes, job->request.output, length);
+            }
+        }
+        // Settle with a boolean. Derived non-extractable bytes must never
+        // participate in promise thenable resolution.
+        JS::RootedValue value(cx, JS::BooleanValue(job->success));
+        if (!JS::ResolvePromise(cx, job->promise, value))
+        {
+            JS_ClearPendingException(cx);
+        }
+    }
+    HostAsyncFinished(cx);
+    RemoveDerivation(job);
+    HostMicrotaskCheckpoint(cx);
+}
+
+bool CopyDerivationInput(JSObject* object, u8*& result, Size& length)
+{
+    const u8* source = nullptr;
+    if (!BufferSourceBytes(object, &source, &length) || length > 0xFFFFFFFFu)
+    {
+        return false;
+    }
+    if (length)
+    {
+        result = static_cast<u8*>(js_malloc(length));
+        if (!result)
+        {
+            return false;
+        }
+        memcpy(result, source, length);
+    }
+    return true;
+}
+
+bool NativeDerive(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    if (argc != 7 || !args[0].isBoolean() || !args[1].isInt32() || args[1].toInt32() < 0 ||
+        args[1].toInt32() > static_cast<int32_t>(crypto::Hash::Sha512) ||
+        !args[2].isInt32() || !args[3].isObject() || !args[4].isObject() ||
+        !args[5].isObject() || !args[6].isObject())
+    {
+        return Misuse(cx, "derive");
+    }
+    JS::RootedObject promise(cx, JS::NewPromiseObject(cx, nullptr));
+    if (!promise)
+    {
+        return false;
+    }
+    auto* job = js_new<DerivationJob>(cx, promise.get(), &args[6].toObject());
+    if (!job)
+    {
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+    auto& d = job->request;
+    d.hkdf = args[0].toBoolean();
+    d.hash = static_cast<crypto::Hash>(args[1].toInt32());
+    d.iterations = static_cast<forge::core::u32>(args[2].toInt32());
+    u8* output = nullptr;
+    if (!JS::GetObjectAsArrayBuffer(job->destination, &d.outputLength, &output) ||
+        !d.outputLength || d.outputLength > 0x20000000u ||
+        !CopyDerivationInput(&args[3].toObject(), d.secret, d.secretLength) ||
+        !CopyDerivationInput(&args[4].toObject(), d.salt, d.saltLength) ||
+        !CopyDerivationInput(&args[5].toObject(), d.info, d.infoLength) ||
+        !(d.output = static_cast<u8*>(js_malloc(d.outputLength))))
+    {
+        js_delete(job);
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+    job->callback = &DerivationCompleted;
+    job->next = g_derivations;
+    if (g_derivations)
+    {
+        g_derivations->previous = job;
+    }
+    g_derivations = job;
+
+    auto* loop = &HostIoLoop(cx);
+    HostAsyncStarted(cx);
+    auto submitted = HostWorkerPool(cx).Submit([job, loop]() {
+        job->success = crypto::Derive(job->request);
+        loop->PostCompletion(job, 0, 0).Ignore();
+    });
+    if (submitted.HasError())
+    {
+        HostAsyncFinished(cx);
+        RemoveDerivation(job);
+        JS_ReportOutOfMemory(cx);
+        return false;
+    }
+    args.rval().setObject(*promise);
+    return true;
+}
+
 const JSFunctionSpec kNatives[] = {
     JS_FN("makeError", NativeMakeError, 3, 0),
     JS_FN("forward", NativeForward, 4, 0),
@@ -2370,6 +2536,7 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("aesGcm", NativeAesGcm, 6, 0),
     JS_FN("openCompression", NativeOpenCompression, 2, 0),
     JS_FN("compressionStep", NativeCompressionStep, 4, 0),
+    JS_FN("derive", NativeDerive, 7, 0),
     JS_FN("hmac", NativeHmac, 3, 0),
     JS_FS_END,
 };
@@ -2416,6 +2583,14 @@ JSString* NewUtf8String(JSContext* cx, const char* text)
 }
 
 } // namespace
+
+void ShutdownDerivations()
+{
+    while (g_derivations)
+    {
+        RemoveDerivation(g_derivations);
+    }
+}
 
 bool DefineWebApis(JSContext* cx, JS::HandleObject global, WebRealm kind)
 {

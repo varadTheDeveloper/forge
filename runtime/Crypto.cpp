@@ -170,6 +170,56 @@ bool AesGcm(bool decrypt, const u8* key, Size keyLength, const u8* iv, Size ivLe
     return true;
 }
 
+bool Derive(const Derivation& d) noexcept
+{
+    const auto algorithm = AlgorithmHandle(d.hash, true);
+    if (!algorithm || !d.output || !d.outputLength || d.outputLength > 0xFFFFFFFFu ||
+        d.secretLength > 0xFFFFFFFFu || d.saltLength > 0xFFFFFFFFu || d.infoLength > 0xFFFFFFFFu ||
+        (!d.secret && d.secretLength) || (!d.salt && d.saltLength) || (!d.info && d.infoLength))
+    {
+        return false;
+    }
+
+    u8 empty = 0;
+    auto* secret = d.secretLength ? d.secret : &empty;
+    auto* salt = d.saltLength ? d.salt : &empty;
+    const auto secretLength = static_cast<ULONG>(d.secretLength);
+    const auto saltLength = static_cast<ULONG>(d.saltLength);
+    const auto length = static_cast<ULONG>(d.outputLength);
+    if (!d.hkdf)
+    {
+        return d.iterations != 0 && NtSuccess(BCryptDeriveKeyPBKDF2(
+            algorithm, secret, secretLength, salt, saltLength, d.iterations, d.output, length, 0));
+    }
+
+    if (length > 255 * DigestLength(d.hash))
+    {
+        return false;
+    }
+
+    BCRYPT_KEY_HANDLE key = nullptr;
+    if (!NtSuccess(BCryptGenerateSymmetricKey(BCRYPT_HKDF_ALG_HANDLE, &key, nullptr, 0,
+                                               secret, secretLength, 0)))
+    {
+        return false;
+    }
+
+    const wchar_t* name = d.hash == Hash::Sha1 ? BCRYPT_SHA1_ALGORITHM :
+                          d.hash == Hash::Sha256 ? BCRYPT_SHA256_ALGORITHM :
+                          d.hash == Hash::Sha384 ? BCRYPT_SHA384_ALGORITHM : BCRYPT_SHA512_ALGORITHM;
+    const auto nameBytes = static_cast<ULONG>((wcslen(name) + 1) * sizeof(wchar_t));
+    BCryptBuffer info = {static_cast<ULONG>(d.infoLength), KDF_HKDF_INFO, d.info};
+    BCryptBufferDesc parameters = {BCRYPTBUFFER_VERSION, d.infoLength ? 1u : 0u, &info};
+    ULONG written = 0;
+    const bool ok = NtSuccess(BCryptSetProperty(key, BCRYPT_HKDF_HASH_ALGORITHM,
+        reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(name)), nameBytes, 0)) &&
+        NtSuccess(BCryptSetProperty(key, BCRYPT_HKDF_SALT_AND_FINALIZE, salt, saltLength, 0)) &&
+        NtSuccess(BCryptKeyDerivation(key, &parameters, d.output, length, &written, 0)) &&
+        written == length;
+    BCryptDestroyKey(key);
+    return ok;
+}
+
 #else
 
 bool RandomBytes(u8* out, Size count) noexcept
@@ -202,6 +252,11 @@ bool Hmac(Hash, const u8*, Size, const u8*, Size, u8*) noexcept
 
 bool AesGcm(bool, const u8*, Size, const u8*, Size, const u8*, Size,
             const u8*, Size, Size, u8*, Size) noexcept
+{
+    return false;
+}
+
+bool Derive(const Derivation&) noexcept
 {
     return false;
 }

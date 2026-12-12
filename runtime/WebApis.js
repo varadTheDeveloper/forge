@@ -127,6 +127,7 @@
     copyBufferSource,
     generateKeyBytes,
     hmac: nativeHmac,
+    derive: nativeDerive,
     openCompression,
     compressionStep,
     aesGcm: nativeAesGcm,
@@ -796,7 +797,7 @@
       } else {
         if (state.allocate !== undefined) {
           const capacity = state.allocate;
-          const range = { __proto__: null, buffer: new streamArrayBuffer(capacity),
+          const range = { __proto__: null, buffer: new ArrayBufferCtor(capacity),
                           offset: 0, length: capacity, width: 1, ctor: Uint8ArrayCtor };
           queuePut(state.reads, { __proto__: null, range, capacity, byob: false,
                                   minimum: 1, filled: 0, resolve, reject });
@@ -917,7 +918,7 @@
   const byobReaders = new WeakMapCtor();
   const byobRequests = new WeakMapCtor();
   const moveBuffer = uncurryThis(ArrayBuffer.prototype.transferToFixedLength);
-  const streamArrayBuffer = ArrayBuffer;
+  const ArrayBufferCtor = ArrayBuffer;
   const streamDataView = DataView;
   const viewPrototype = ObjectGetPrototypeOf(Uint8ArrayCtor.prototype);
   const typedLength = uncurryThis(ObjectGetOwnPropertyDescriptor(viewPrototype, 'byteLength').get);
@@ -1216,12 +1217,12 @@
 
     get closed() {
       const reader = WeakMapGet(byobReaders, this);
-      return reader === undefined ? rejectedStreamPromise(typeError('Invalid reader.')) : reader.closed.promise;
+      return reader === undefined ? rejectedPromise(typeError('Invalid reader.')) : reader.closed.promise;
     }
 
     read(view, options = undefined) {
       const reader = WeakMapGet(byobReaders, this);
-      return reader === undefined ? rejectedStreamPromise(typeError('Invalid reader.')) : readBytes(reader, view, options);
+      return reader === undefined ? rejectedPromise(typeError('Invalid reader.')) : readBytes(reader, view, options);
     }
 
     async cancel(reason = undefined) {
@@ -3776,7 +3777,7 @@
   const writableSignal = uncurryThis(
     ObjectGetOwnPropertyDescriptor(AbortController.prototype, 'signal').get);
 
-  function rejectedStreamPromise(reason) {
+  function rejectedPromise(reason) {
     return new PromiseCtor((resolve, reject) => reject(reason));
   }
 
@@ -3952,7 +3953,7 @@
   function closeWritable(state) {
     if (state.closing !== undefined || state.status === 'closed' ||
         state.status === 'errored') {
-      return rejectedStreamPromise(typeError('The stream cannot be closed.'));
+      return rejectedPromise(typeError('The stream cannot be closed.'));
     }
     const request = streamPromise();
     state.closing = request;
@@ -3973,16 +3974,16 @@
     }
     // A size callback can release the writer or change the stream state.
     if (writer.stream !== state) {
-      return rejectedStreamPromise(typeError('The writer has been released.'));
+      return rejectedPromise(typeError('The writer has been released.'));
     }
     if (state.status === 'errored') {
-      return rejectedStreamPromise(state.reason);
+      return rejectedPromise(state.reason);
     }
     if (state.closing !== undefined || state.status === 'closed') {
-      return rejectedStreamPromise(typeError('The stream cannot accept chunks.'));
+      return rejectedPromise(typeError('The stream cannot accept chunks.'));
     }
     if (state.status === 'erroring') {
-      return rejectedStreamPromise(state.reason);
+      return rejectedPromise(state.reason);
     }
     const request = streamPromise();
     if (!streamIsFinite(size) || size < 0) {
@@ -4056,13 +4057,13 @@
     get closed() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined
-        ? rejectedStreamPromise(typeError('Invalid writer.')) : writer.closed.promise;
+        ? rejectedPromise(typeError('Invalid writer.')) : writer.closed.promise;
     }
 
     get ready() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined
-        ? rejectedStreamPromise(typeError('Invalid writer.')) : writer.ready.promise;
+        ? rejectedPromise(typeError('Invalid writer.')) : writer.ready.promise;
     }
 
     get desiredSize() {
@@ -4081,21 +4082,21 @@
     abort(reason = undefined) {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? rejectedStreamPromise(typeError('Expected an active writer.'))
+        ? rejectedPromise(typeError('Expected an active writer.'))
         : abortWritable(writer.stream, reason);
     }
 
     close() {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? rejectedStreamPromise(typeError('Expected an active writer.'))
+        ? rejectedPromise(typeError('Expected an active writer.'))
         : closeWritable(writer.stream);
     }
 
     write(chunk = undefined) {
       const writer = WeakMapGet(defaultWriters, this);
       return writer === undefined || writer.stream === undefined
-        ? rejectedStreamPromise(typeError('Expected an active writer.'))
+        ? rejectedPromise(typeError('Expected an active writer.'))
         : writeChunk(writer, chunk);
     }
 
@@ -4150,14 +4151,14 @@
     abort(reason = undefined) {
       const state = WeakMapGet(writableStates, this);
       return state === undefined || state.writer !== undefined
-        ? rejectedStreamPromise(typeError('Expected an unlocked writable stream.'))
+        ? rejectedPromise(typeError('Expected an unlocked writable stream.'))
         : abortWritable(state, reason);
     }
 
     close() {
       const state = WeakMapGet(writableStates, this);
       return state === undefined || state.writer !== undefined
-        ? rejectedStreamPromise(typeError('Expected an unlocked writable stream.'))
+        ? rejectedPromise(typeError('Expected an unlocked writable stream.'))
         : closeWritable(state);
     }
 
@@ -4594,7 +4595,7 @@
           }
           while (!ended) {
             const input = new Uint8ArrayCtor(buffer, offset, MathMin(65536, length - offset));
-            const output = new streamArrayBuffer(32768);
+            const output = new ArrayBufferCtor(32768);
             const result = compressionStep(handle, input, output, finish);
             if (result === null) {
               handle = undefined;
@@ -4633,7 +4634,7 @@
             return processBlock(copyBufferSource(chunk), controller, false);
           },
           flush(controller) {
-            return processBlock(new streamArrayBuffer(0), controller, true);
+            return processBlock(new ArrayBufferCtor(0), controller, true);
           },
           cancel() {
             handle = undefined;
@@ -8275,6 +8276,12 @@
       throw typeError('Expected an algorithm name.');
     }
     const name = `${value}`;
+    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkdf') {
+      return 'HKDF';
+    }
+    if (name.length === 6 && StringPrototypeToLowerCase(name) === 'pbkdf2') {
+      return 'PBKDF2';
+    }
     if (name.length === 7 && StringPrototypeToLowerCase(name) === 'aes-gcm') {
       return 'AES-GCM';
     }
@@ -8341,6 +8348,8 @@
     let verify = false;
     let encrypt = false;
     let decrypt = false;
+    let deriveBits = false;
+    let deriveKey = false;
     let invalidUsage = false;
     for (const item of usages) {
       const usage = `${item}`;
@@ -8352,8 +8361,11 @@
         encrypt = true;
       } else if (usage === 'decrypt') {
         decrypt = true;
-      } else if (usage === 'deriveKey' ||
-                 usage === 'deriveBits' || usage === 'wrapKey' || usage === 'unwrapKey') {
+      } else if (usage === 'deriveKey') {
+        deriveKey = true;
+      } else if (usage === 'deriveBits') {
+        deriveBits = true;
+      } else if (usage === 'wrapKey' || usage === 'unwrapKey') {
         invalidUsage = true;
       } else {
         throw typeError('Invalid key usage.');
@@ -8365,7 +8377,25 @@
     if (!generating) {
       bytes = jwk === undefined ? copyBufferSource(data) : jwk.bytes;
     }
-    if (secretAlgorithm(algorithm) === 'AES-GCM') {
+    const name = secretAlgorithm(algorithm);
+    if (name === 'HKDF' || name === 'PBKDF2') {
+      if (generating || jwk !== undefined) {
+        throw new DOMException('Derivation keys require raw input.', 'NotSupportedError');
+      }
+      if (extractable || invalidUsage || sign || verify || encrypt || decrypt || (!deriveKey && !deriveBits)) {
+        throw new DOMException('Expected a non-extractable derivation key.', 'SyntaxError');
+      }
+      const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
+      const operations = deriveKey && deriveBits ? ['deriveKey', 'deriveBits']
+                                                : [deriveKey ? 'deriveKey' : 'deriveBits'];
+      WeakMapSet(cryptoKeys, key, {
+        __proto__: null, bytes, name, deriveKey, deriveBits, type: 'secret', extractable: false,
+        algorithm: { name }, usages: ObjectFreeze(operations),
+      });
+      return key;
+    }
+    invalidUsage = invalidUsage || deriveKey || deriveBits;
+    if (name === 'AES-GCM') {
       if (invalidUsage || sign || verify || (!encrypt && !decrypt)) {
         throw new DOMException('Expected encrypt or decrypt usage.', 'SyntaxError');
       }
@@ -8449,6 +8479,70 @@
       usages: ObjectFreeze(hmacUsages(sign, verify)),
     });
     return key;
+  }
+
+  async function keyDerivation(operation, algorithm, baseKey, length, target, extractable, usages) {
+    const record = WeakMapGet(cryptoKeys, baseKey);
+    if (record === undefined) {
+      throw typeError('Expected a CryptoKey.');
+    }
+    const name = secretAlgorithm(algorithm);
+    if (name !== 'HKDF' && name !== 'PBKDF2') {
+      throw new DOMException('Expected a derivation algorithm.', 'NotSupportedError');
+    }
+    const hashValue = algorithm.hash;
+    if (hashValue === undefined) {
+      throw typeError('Expected a hash algorithm.');
+    }
+    const hash = normalizeDigestAlgorithm(hashValue);
+    const hkdf = name === 'HKDF';
+    const info = hkdf ? algorithm.info : emptyAad;
+    const iterations = hkdf ? 0 : MathTrunc(+algorithm.iterations);
+    const salt = algorithm.salt;
+    if (!isBufferSource(salt) || !isBufferSource(info) || !(iterations >= 0 && iterations <= 0xFFFFFFFF)) {
+      throw typeError('Invalid key derivation parameters.');
+    }
+    if (record.name !== name || !record[operation]) {
+      throw new DOMException('Key does not allow this operation.', 'InvalidAccessError');
+    }
+    let params;
+    if (operation === 'deriveKey') {
+      const type = secretAlgorithm(target);
+      params = { __proto__: null, name: type };
+      if (type === 'HMAC') {
+        const id = normalizeDigestAlgorithm(target.hash);
+        params.hash = digestNames[id];
+        const bits = target.length;
+        length = bits === undefined ? (id < 2 ? 512 : 1024) : MathTrunc(+bits);
+        params.length = length;
+      } else if (type === 'AES-GCM') {
+        length = MathTrunc(+target.length);
+        if (length !== 128 && length !== 192 && length !== 256) {
+          throw new DOMException('Invalid derived AES key length.', 'OperationError');
+        }
+      } else {
+        throw new DOMException('Unsupported target algorithm.', 'NotSupportedError');
+      }
+    } else {
+      length = toUnsignedLong(length);
+    }
+    const hashBytes = hash === 0 ? 20 : hash === 1 ? 32 : hash === 2 ? 48 : 64;
+    if (!(length > 0 && length <= 0xFFFFFFFF) || length % 8 !== 0 ||
+        (hkdf ? length / 8 > 255 * hashBytes : iterations === 0)) {
+      throw new DOMException('Invalid derivation length or iterations.', 'OperationError');
+    }
+    // Validate target keys before dispatch. Only the native completion
+    // writes to the destination, which remains private until success.
+    let output = new ArrayBufferCtor(length / 8);
+    let key;
+    if (params !== undefined) {
+      key = makeSecretKey(params, extractable, usages, output);
+      output = WeakMapGet(cryptoKeys, key).bytes;
+    }
+    if (!await nativeDerive(hkdf, hash, iterations | 0, record.bytes, salt, info, output)) {
+      throw new DOMException('Key derivation failed.', 'OperationError');
+    }
+    return key === undefined ? output : key;
   }
 
   function aesUsages(encrypt, decrypt) {
@@ -8609,13 +8703,23 @@
     }
 
     deriveKey(algorithm, baseKey, derivedKeyType, extractable, keyUsages) {
-      return this === subtleObject ? notYetSupported('deriveKey', arguments.length, 5)
-        : subtleNotBranded('deriveKey', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('deriveKey', this, arguments);
+      }
+      if (arguments.length < 5) {
+        return rejectedPromise(typeError('SubtleCrypto.deriveKey requires five arguments.'));
+      }
+      return keyDerivation('deriveKey', algorithm, baseKey, undefined, derivedKeyType, extractable, keyUsages);
     }
 
     deriveBits(algorithm, baseKey, length = undefined) {
-      return this === subtleObject ? notYetSupported('deriveBits', arguments.length, 2)
-        : subtleNotBranded('deriveBits', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('deriveBits', this, arguments);
+      }
+      if (arguments.length < 2) {
+        return rejectedPromise(typeError('SubtleCrypto.deriveBits requires two arguments.'));
+      }
+      return keyDerivation('deriveBits', algorithm, baseKey, length);
     }
 
     importKey(format, keyData, algorithm, extractable, keyUsages) {

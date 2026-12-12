@@ -430,6 +430,8 @@ $cases = @(
      Has = @("stream edge done:", " 0 failed"); Not = @("STREAM EDGE FAIL", "Uncaught") },
   @{ Name = "compression (10.8)"; File = "web-compression.js"; Exit = 0; MaxSeconds = 30;
      Has = @("compression done:", " 0 failed"); Not = @("COMPRESSION FAIL", "Uncaught") },
+  @{ Name = "kdf (10.6.1)"; File = "web-kdf.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("kdf done:", " 0 failed"); Not = @("KDF FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

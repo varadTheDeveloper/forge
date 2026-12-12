@@ -61,4 +61,24 @@ bool AesGcm(bool decrypt, const forge::core::u8* key, forge::core::Size keyLengt
             const forge::core::u8* input, forge::core::Size inputLength,
             forge::core::Size tagLength, forge::core::u8* output, forge::core::Size outputLength) noexcept;
 
+/// Derive key bytes using the Windows CNG HKDF or PBKDF2 provider.
+/// All input and output storage belongs to the caller.
+struct Derivation
+{
+    Hash hash;
+    bool hkdf;
+    forge::core::u32 iterations;
+    forge::core::u8* secret;
+    forge::core::Size secretLength;
+    forge::core::u8* salt;
+    forge::core::Size saltLength;
+    forge::core::u8* info;
+    forge::core::Size infoLength;
+    forge::core::u8* output;
+    forge::core::Size outputLength;
+};
+
+[[nodiscard]]
+bool Derive(const Derivation& request) noexcept;
+
 } // namespace forge::runtime::crypto
