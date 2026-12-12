@@ -908,11 +908,25 @@ declare global {
     cancel(reason?: unknown): Promise<void>;
   }
 
+  interface StreamPipeOptions {
+    preventAbort?: boolean;
+    preventCancel?: boolean;
+    preventClose?: boolean;
+    signal?: AbortSignal;
+  }
+
+  interface ReadableWritablePair<R, W> {
+    readonly readable: ReadableStream<R>;
+    readonly writable: WritableStream<W>;
+  }
+
   class ReadableStream<T = unknown> {
     constructor(source?: UnderlyingSource<T>, strategy?: QueuingStrategy<T>);
     readonly locked: boolean;
     cancel(reason?: unknown): Promise<void>;
     getReader(): ReadableStreamDefaultReader<T>;
+    pipeTo(destination: WritableStream<T>, options?: StreamPipeOptions): Promise<void>;
+    pipeThrough<R>(transform: ReadableWritablePair<R, T>, options?: StreamPipeOptions): ReadableStream<R>;
     values(options?: { preventCancel?: boolean }): AsyncIterableIterator<T>;
     [Symbol.asyncIterator](): AsyncIterableIterator<T>;
   }

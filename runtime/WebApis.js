@@ -1027,6 +1027,23 @@
       return cancelReadable(state, reason);
     }
 
+    async pipeTo(destination, options = undefined) {
+      return beginPipe(this, destination, options);
+    }
+
+    pipeThrough(transform, options = undefined) {
+      if (!isObject(transform)) {
+        throw typeError('Expected a readable/writable pair.');
+      }
+      const readable = transform.readable;
+      const writable = transform.writable;
+      if (WeakMapGet(readableStates, readable) === undefined) {
+        throw typeError('Expected a readable stream.');
+      }
+      observeRejection(beginPipe(this, writable, options));
+      return readable;
+    }
+
     values(options = undefined) {
       if (WeakMapGet(readableStates, this) === undefined) {
         return notBranded('ReadableStream', 'values', this, arguments);
@@ -3876,6 +3893,154 @@
   }
 
   defineInterface(TransformStream, 'TransformStream', undefined);
+
+  // The private reader and writer hold both locks until shutdown completes.
+  const unlockWriter = uncurryThis(WritableStreamDefaultWriter.prototype.releaseLock);
+
+  function beginPipe(source, destination, options) {
+    const input = WeakMapGet(readableStates, source);
+    const output = WeakMapGet(writableStates, destination);
+    if (input === undefined || output === undefined) {
+      throw typeError('Expected a readable source and a writable destination.');
+    }
+    const dictionary = toDictionary(options, 'StreamPipeOptions') ?? ObjectCreate(null);
+    const preventAbort = !!dictionary.preventAbort;
+    const preventCancel = !!dictionary.preventCancel;
+    const preventClose = !!dictionary.preventClose;
+    const signal = dictionary.signal;
+    if (signal !== undefined && signalStatus(signal) === kNotASignal) {
+      throw typeError('Expected an AbortSignal.');
+    }
+    if (input.reader !== undefined || output.writer !== undefined) {
+      throw typeError('Cannot pipe a locked stream.');
+    }
+    const reader = WeakMapGet(defaultReaders, new ReadableStreamDefaultReader(source));
+    const writerObject = new WritableStreamDefaultWriter(destination);
+    const writer = WeakMapGet(defaultWriters, writerObject);
+    const completion = streamPromise();
+    const subscription = { __proto__: null, removed: false, run: undefined };
+    let stopping = false;
+    let reading = false;
+    let writing;
+
+    async function shutdown(kind, reason) {
+      if (stopping) {
+        return;
+      }
+      stopping = true;
+      subscription.removed = true;
+      subscription.run = undefined;
+      try {
+        if (writing !== undefined) {
+          await observeRejection(writing);
+        }
+        if (kind === 'close') {
+          if (!preventClose) {
+            await closeWritable(output);
+          }
+        } else {
+          const abort = kind !== 'destination' && !preventAbort && output.status === 'writable'
+            ? abortWritable(output, reason) : undefined;
+          const cancel = kind !== 'source' && !preventCancel && input.status === 'readable'
+            ? cancelReadable(input, reason) : undefined;
+          // Start both shutdown actions before observing either result.
+          if (cancel !== undefined) {
+            observeRejection(cancel);
+          }
+          if (abort !== undefined) {
+            await abort;
+          }
+          if (cancel !== undefined) {
+            await cancel;
+          }
+        }
+      } catch (error) {
+        kind = 'error';
+        reason = error;
+      }
+      releaseReader(reader);
+      unlockWriter(writerObject);
+      if (kind === 'close') {
+        completion.resolve(undefined);
+      } else {
+        completion.reject(reason);
+      }
+    }
+
+    async function observeEnd(promise, kind) {
+      try {
+        await promise;
+        if (kind === 'destination') {
+          shutdown(kind, typeError('The destination closed before the source.'));
+        } else if (!reading) {
+          shutdown('close');
+        }
+      } catch (error) {
+        shutdown(kind, error);
+      }
+    }
+
+    async function pump() {
+      try {
+        while (!stopping) {
+          await writer.ready.promise;
+          if (stopping) {
+            return;
+          }
+          reading = true;
+          const result = await readChunk(reader);
+          if (stopping) {
+            return;
+          }
+          if (result.done) {
+            shutdown('close');
+            return;
+          }
+          // Publish the write completion before invoking a reentrant sink.
+          const current = streamPromise();
+          writing = current.promise;
+          reading = false;
+          try {
+            await writeChunk(writer, result.value);
+          } finally {
+            current.resolve(undefined);
+            writing = undefined;
+          }
+        }
+      } catch (error) {
+        shutdown(reading ? 'source' : 'destination', error);
+      }
+    }
+
+    if (signal !== undefined) {
+      const local = signalStateOf(signal);
+      subscription.run = () => shutdown('abort', local === undefined ? foreignSignalReason(signal) : local.reason);
+      if (signalStatus(signal) === kSignalAborted) {
+        subscription.run();
+      } else {
+        signalFollow(signal, makePipeAbortHandler(subscription), subscription);
+      }
+    }
+    if (!stopping) {
+      if (output.closing !== undefined || output.status === 'closed') {
+        shutdown('destination', typeError('The destination is closing.'));
+      } else {
+        observeEnd(reader.closed.promise, 'source');
+        observeEnd(writer.closed.promise, 'destination');
+        pump();
+      }
+    }
+    return completion.promise;
+  }
+
+  // A long-lived signal must not retain a completed pipe's streams.
+  function makePipeAbortHandler(subscription) {
+    return () => {
+      if (!subscription.removed) {
+        subscription.run();
+      }
+    };
+  }
 
   // Encoding streams reuse the decoder's partial sequence and BOM state.
   const decoderStreams = new WeakMapCtor();

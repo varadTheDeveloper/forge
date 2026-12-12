@@ -146,3 +146,6 @@ const byteWriter = byteSink.getWriter();
 const nextWrite: Promise<void> = byteWriter.write(new Uint8Array(1));
 // @ts-expect-error  the writer accepts only bytes
 byteWriter.write("hello");
+
+const decodedUpload: ReadableStream<string> = upload.stream().pipeThrough(new TextDecoderStream());
+const encodeAgain: Promise<void> = decodedUpload.pipeThrough(new TextEncoderStream()).pipeTo(byteSink);
