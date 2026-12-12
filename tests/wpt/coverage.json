@@ -6,9 +6,12 @@
     "webmessaging/message-channels",
     "html/webappapis/structured-clone",
     "url",
-    "urlpattern"
+    "urlpattern",
+    "hr-time",
+    "user-timing",
+    "WebCryptoAPI/digest"
   ],
-  "not_yet_recorded": "The WPT cases transcribed in Phases 10.1 and 10.2 (tests/web-apis.js, tests/web-events.js) predate this record and are to be added to it.",
+  "not_yet_recorded": "The WPT cases transcribed in Phases 10.1 and 10.2 (tests/web-apis.js, tests/web-events.js) predate this record and are to be added to it. The rest of WebCryptoAPI/ (the key operations: encrypt, sign, generateKey, import and export, derive, wrap) is recorded with Phases 10.6.1 and 10.6.2.",
   "files": {
     "dom/abort/AbortSignal.any.js": {
       "sha1": "08350b05a07dd048a1362bacddc8efcd2fb40c7d",
@@ -1304,6 +1307,659 @@
       "forge": "tests/web-urlpattern.js",
       "note": "Runs resources/urlpattern-hasregexpgroups-tests.js; its subtest is recorded there.",
       "subtests": {}
+    },
+    "hr-time/idlharness.any.js": {
+      "sha1": "7dbb89641ac2cfe5192f2f378adb89f34b3de3a5",
+      "not_applicable": "Runs idlharness.js, WPT's WebIDL checker (third-party code, decision D29). Forge checks the interface shapes itself in tests/web-performance.js (the check 'interface shapes')."
+    },
+    "hr-time/audioworklet.https.html": {
+      "sha1": "7d8ad9b4bd090dfe8ba97081bd1784d7ef6b6d20",
+      "not_applicable": "Needs an AudioWorklet (Web Audio)."
+    },
+    "hr-time/clamped-time-origin-isolated.https.html": {
+      "sha1": "7765ed1fc3512a20dece5d643c205e50656eb354",
+      "not_applicable": "Compares the time origin of a window with a worker's and an iframe's (cross-origin isolation); Forge has neither. Forge's own check 'timeOrigin and now()' checks the 0.1 ms steps."
+    },
+    "hr-time/clamped-time-origin-isolated.https.html.headers": {
+      "sha1": "4dcb5bd366e9f188dcbdc6850946e62c4fce2d20",
+      "not_applicable": "Compares the time origin of a window with a worker's and an iframe's (cross-origin isolation); Forge has neither. Forge's own check 'timeOrigin and now()' checks the 0.1 ms steps."
+    },
+    "hr-time/clamped-time-origin.html": {
+      "sha1": "c510fd826b1b8f15c62c6e9d6fcedc8cf71b8d21",
+      "not_applicable": "Compares the time origin of a window with a worker's and an iframe's (cross-origin isolation); Forge has neither. Forge's own check 'timeOrigin and now()' checks the 0.1 ms steps."
+    },
+    "hr-time/resources/clamped-time-origin.js": {
+      "sha1": "14e29a3492877fe543b3422bb40e2a8caa14dcf2",
+      "not_applicable": "Compares the time origin of a window with a worker's and an iframe's (cross-origin isolation); Forge has neither. Forge's own check 'timeOrigin and now()' checks the 0.1 ms steps."
+    },
+    "hr-time/cross-origin-isolated-timing-attack.https.html": {
+      "sha1": "ce52c779c12cd002cad3fd82965bea53da2bd9a5",
+      "not_applicable": "Needs a document (cross-origin isolation headers). The resolution it checks (at least 5 microseconds unisolated) holds in Forge: performance.now() is in steps of 0.1 ms (checked by 'timeOrigin and now()')."
+    },
+    "hr-time/cross-origin-isolated-timing-attack.https.html.headers": {
+      "sha1": "4dcb5bd366e9f188dcbdc6850946e62c4fce2d20",
+      "not_applicable": "Needs a document (cross-origin isolation headers). The resolution it checks (at least 5 microseconds unisolated) holds in Forge: performance.now() is in steps of 0.1 ms (checked by 'timeOrigin and now()')."
+    },
+    "hr-time/timing-attack.html": {
+      "sha1": "56e88de32e6f35861c4644a4643e2d8184810d72",
+      "not_applicable": "Needs a document (cross-origin isolation headers). The resolution it checks (at least 5 microseconds unisolated) holds in Forge: performance.now() is in steps of 0.1 ms (checked by 'timeOrigin and now()')."
+    },
+    "hr-time/resources/timing-attack.js": {
+      "sha1": "2e8484e7303300228bc384ac7a22cc686892c22f",
+      "not_applicable": "Needs a document (cross-origin isolation headers). The resolution it checks (at least 5 microseconds unisolated) holds in Forge: performance.now() is in steps of 0.1 ms (checked by 'timeOrigin and now()')."
+    },
+    "hr-time/navigation-start-post-before-unload.html": {
+      "sha1": "d8a38842f2d115a1de6b8542b67900d85009af87",
+      "not_applicable": "Needs a document that navigates (a form post and unload)."
+    },
+    "hr-time/performance-tojson.html": {
+      "sha1": "2d45889944dab7b0489a03a649a70e1177bca428",
+      "not_applicable": "Checks performance.timing and performance.navigation (Navigation Timing), which only a window has. Forge's own check 'timeOrigin and now()' checks performance.toJSON()."
+    },
+    "hr-time/raf-coarsened-time.https.html": {
+      "sha1": "2a11989dab857a47b9c1afa5c2668e20caa48816",
+      "not_applicable": "Needs requestAnimationFrame (a document)."
+    },
+    "hr-time/raf-coarsened-time.https.html.headers": {
+      "sha1": "4dcb5bd366e9f188dcbdc6850946e62c4fce2d20",
+      "not_applicable": "Needs requestAnimationFrame (a document)."
+    },
+    "hr-time/resources/now_frame.html": {
+      "sha1": "031edb78f5ab21f51005fdb30a99a605669254ce",
+      "not_applicable": "Needs a document with iframes."
+    },
+    "hr-time/test_cross_frame_start.html": {
+      "sha1": "289c39cd0c74f3ca28fe5087b75ef01135396594",
+      "not_applicable": "Needs a document with iframes."
+    },
+    "hr-time/resources/post.html": {
+      "sha1": "5566132cefe7d212d5334c9f097efc02433745a3",
+      "not_applicable": "A helper document of navigation-start-post-before-unload.html."
+    },
+    "hr-time/resources/unload-a.html": {
+      "sha1": "193df7633e418331984a8713dc2ed758a296c0df",
+      "not_applicable": "Needs a document that unloads (a manual test)."
+    },
+    "hr-time/resources/unload-b.html": {
+      "sha1": "813d31ecdfac586a7ef6e0c23237107bf98a606f",
+      "not_applicable": "Needs a document that unloads (a manual test)."
+    },
+    "hr-time/resources/unload-c.html": {
+      "sha1": "885e8b1457e3e8e544821c0fe43514dd2d4d3a58",
+      "not_applicable": "Needs a document that unloads (a manual test)."
+    },
+    "hr-time/resources/unload.js": {
+      "sha1": "4e22a5f25807d405c09973b39c54d1a866276781",
+      "not_applicable": "Needs a document that unloads (a manual test)."
+    },
+    "hr-time/unload-manual.html": {
+      "sha1": "9a2bbb5c51ad8310f933d0d8e2c3b153bd26e37e",
+      "not_applicable": "Needs a document that unloads (a manual test)."
+    },
+    "hr-time/resources/audioworklet-processor.js": {
+      "sha1": "7dd92fe37f4e3f3dd4b93cedc5662090a9090598",
+      "not_applicable": "A helper of audioworklet.https.html."
+    },
+    "hr-time/window-worker-timeOrigin.window.js": {
+      "sha1": "51267d21c761c3ccaee34bc4d5e533e69d739bc5",
+      "not_applicable": "Needs Worker (not in Forge yet) and a window."
+    },
+    "user-timing/idlharness.any.js": {
+      "sha1": "3a6544838c92021107de4f01ab2ebbfcef2a715c",
+      "not_applicable": "Runs idlharness.js, WPT's WebIDL checker (third-party code, decision D29). Forge checks the interface shapes itself in tests/web-performance.js (the check 'interface shapes')."
+    },
+    "user-timing/clearMarks.html": {
+      "sha1": "66c4973561a6f5afba6397b061741ddbe36db83f",
+      "not_applicable": "Needs a document (it runs on the window's load event, with webperftestharness.js); the same checks are in the .any.js files, covered here."
+    },
+    "user-timing/clearMeasures.html": {
+      "sha1": "d65d278ddaab7eb3c85e42e0e303a42ad0c58736",
+      "not_applicable": "Needs a document (it runs on the window's load event, with webperftestharness.js); the same checks are in the .any.js files, covered here."
+    },
+    "user-timing/mark.html": {
+      "sha1": "93b122e6be177a4a6af12490ee4549d5bfb79744",
+      "not_applicable": "Needs a document (it runs on the window's load event, with webperftestharness.js); the same checks are in the .any.js files, covered here."
+    },
+    "user-timing/measure.html": {
+      "sha1": "ce6ddc95ee35f970f1b250056692b4eff63f61b7",
+      "not_applicable": "Needs a document (it runs on the window's load event, with webperftestharness.js); the same checks are in the .any.js files, covered here."
+    },
+    "user-timing/measures.html": {
+      "sha1": "e43c1828cf84ca9e7acb2c67146542e583e509ab",
+      "not_applicable": "Needs a document (it runs on the window's load event, with webperftestharness.js); the same checks are in the .any.js files, covered here."
+    },
+    "user-timing/measure_exception.html": {
+      "sha1": "9c351b409e06f984a80d80603c11bd5f8c6ceb9c",
+      "not_applicable": "Needs a document (it runs on the window's load event, with webperftestharness.js); the same checks are in the .any.js files, covered here."
+    },
+    "user-timing/invoke_with_timing_attributes.html": {
+      "sha1": "1501c30194f75c9a2e27f00979bc04f20e284d24",
+      "not_applicable": "Navigation Timing attributes as marks need a window; Forge's global is not one (the worker files cover Forge's behaviour)."
+    },
+    "user-timing/measure_associated_with_navigation_timing.html": {
+      "sha1": "f3385eac93a6af311c811478ccac56fcfd2418d4",
+      "not_applicable": "Navigation Timing attributes as marks need a window; Forge's global is not one (the worker files cover Forge's behaviour)."
+    },
+    "user-timing/measure_exceptions_navigation_timing.html": {
+      "sha1": "167c823286e9a69ea8fc7ec39ff62874c7bfe51c",
+      "not_applicable": "Navigation Timing attributes as marks need a window; Forge's global is not one (the worker files cover Forge's behaviour)."
+    },
+    "user-timing/measure_navigation_timing.html": {
+      "sha1": "dc1b724d6260acb1045d3fda458a66546fe3fe12",
+      "not_applicable": "Navigation Timing attributes as marks need a window; Forge's global is not one (the worker files cover Forge's behaviour)."
+    },
+    "user-timing/resources/user-timing-helper.js": {
+      "sha1": "4fd18bec878634645955144e654d0e41013884dc",
+      "not_applicable": "A helper of the tests above (transcribed in tests/web-performance.js as checkEntries and checkEntry)."
+    },
+    "user-timing/resources/webperftestharness.js": {
+      "sha1": "a72be80821830e4ceaab56c9fb64e9d935ef10b9",
+      "not_applicable": "A helper of the tests above (its list of Navigation Timing attributes is transcribed in tests/web-performance.js)."
+    },
+    "user-timing/resources/webperftestharnessextension.js": {
+      "sha1": "ee11929bca789430551a1169800fc8d317b64aaa",
+      "not_applicable": "A helper of the document tests above."
+    },
+    "WebCryptoAPI/digest/digest_test_data.js": {
+      "sha1": "538be5ef583ee55d0bf297dcd7dc9f23d5510e2c",
+      "not_applicable": "The source data of digest.https.any.js, transcribed in tests/web-crypto.js (getDigestSourceData)."
+    },
+    "WebCryptoAPI/historical.any.js": {
+      "sha1": "0211bfeb8163e509aafe3c58c1a8b518ad9136a1",
+      "not_applicable": "Checks that a non-secure context has no crypto.subtle; Forge, like other server runtimes, is always a secure context (randomUUID and subtle are available)."
+    },
+    "WebCryptoAPI/sharedarraybuffer.https.any.js": {
+      "sha1": "1eb2f9fdaed4724490bf268d5051156443d3312b",
+      "not_applicable": "Needs shared memory (a shared WebAssembly.Memory); Forge disables shared memory (study 15), so no shared buffer can be made. digest() refuses a view of shared memory anyway (runtime/WebApis.cpp, NativeDigest)."
+    },
+    "hr-time/basic.any.js": {
+      "sha1": "ecd9e8989738f4cc7ee75bd04cc3cc69ed4d7cb7",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "self.performance.now() is a function that returns a number": "self.performance.now() is a function that returns a number",
+        "self.performance.now() returns a positive number": "self.performance.now() returns a positive number",
+        "self.performance.now() difference is not negative": "self.performance.now() difference is not negative",
+        "High resolution time has approximately the right relative magnitude": "High resolution time has approximately the right relative magnitude",
+        "Performance interface extends EventTarget.": "Performance interface extends EventTarget."
+      }
+    },
+    "hr-time/monotonic-clock.any.js": {
+      "sha1": "11e78c3ce35c12e574b2bd32a67a626ed6b4b39b",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "self.performance.now() returns a positive number": "self.performance.now() returns a positive number (monotonic-clock.any.js)",
+        "self.performance.now() difference is not negative": "self.performance.now() difference is not negative (monotonic-clock.any.js)"
+      }
+    },
+    "hr-time/timeOrigin.html": {
+      "sha1": "f2258619e00dd12ee38958bf251c72acab60baa2",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Window timeOrigin is close to Date.now() when there is no system clock adjustment.": "Window timeOrigin is close to Date.now() when there is no system clock adjustment.",
+        "Window and worker timeOrigins are close when created one after another.": {
+          "not_applicable": "Needs Worker (not in Forge yet) and Blob URLs."
+        },
+        "Window and worker timeOrigins differ when worker is created after a delay.": {
+          "not_applicable": "Needs Worker (not in Forge yet) and Blob URLs."
+        }
+      }
+    },
+    "user-timing/buffered-flag.any.js": {
+      "sha1": "e05564e59698ae86c0477b9c6d7ff9f40b75e7ed",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "PerformanceObserver with buffered flag sees previous marks": "PerformanceObserver with buffered flag sees previous marks",
+        "PerformanceObserver with buffered flag sees previous measures": "PerformanceObserver with buffered flag sees previous measures"
+      }
+    },
+    "user-timing/case-sensitivity.any.js": {
+      "sha1": "454f4cbecc8ac961c8a4161e58b11f9f531817bb",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "getEntriesByType values are case sensitive": "getEntriesByType values are case sensitive"
+      }
+    },
+    "user-timing/clear_all_marks.any.js": {
+      "sha1": "61961fe36a9d1f9492ad0d54ab46dbd95202bc84",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Clearing all marks remove all of them.": "Clearing all marks remove all of them."
+      }
+    },
+    "user-timing/clear_non_existent_mark.any.js": {
+      "sha1": "499296c29979ae4eca2d04849889631eb518cd9d",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Clearing a non-existent mark doesn't affect existing marks": "Clearing a non-existent mark doesn't affect existing marks"
+      }
+    },
+    "user-timing/clear_non_existent_measure.any.js": {
+      "sha1": "bcee16bfa8ad22e361e836fb53a01cc2121c7c4c",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Clearing a non-existent measure doesn't affect existing measures": "Clearing a non-existent measure doesn't affect existing measures"
+      }
+    },
+    "user-timing/clear_one_mark.any.js": {
+      "sha1": "7929477876a9070ccc6329d2ba469fc6c8374dbc",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Clearing an existent mark doesn't affect other existing marks": "Clearing an existent mark doesn't affect other existing marks"
+      }
+    },
+    "user-timing/clear_one_measure.any.js": {
+      "sha1": "51c8c508a574e17f4730c82fe22f3bc7704f06df",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Clearing an existent measure doesn't affect other existing measures": "Clearing an existent measure doesn't affect other existing measures"
+      }
+    },
+    "user-timing/entry_type.any.js": {
+      "sha1": "bb08ac2ee06bc12e75cc44b76f06d3f0262f44ba",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Validate the user timing entry type PerformanceMark": "Validate the user timing entry type PerformanceMark",
+        "Validate the user timing entry type PerformanceMeasure": "Validate the user timing entry type PerformanceMeasure"
+      }
+    },
+    "user-timing/mark-entry-constructor.any.js": {
+      "sha1": "a7d1f14290054dfae82a0a79732dc05ac8b96919",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Mark entry can be created by 'new PerformanceMark(string)'.": "Mark entry can be created by 'new PerformanceMark(string)'.",
+        "Mark entry can be created by 'new PerformanceMark(string, {})'.": "Mark entry can be created by 'new PerformanceMark(string, {})'.",
+        "Mark entry can be created by 'new PerformanceMark(string, {startTime})'.": "Mark entry can be created by 'new PerformanceMark(string, {startTime})'.",
+        "Mark entry can be created by 'new PerformanceMark(string, {detail})'.": "Mark entry can be created by 'new PerformanceMark(string, {detail})'.",
+        "Using new PerformanceMark() shouldn't add the entry to performance timeline.": "Using new PerformanceMark() shouldn't add the entry to performance timeline."
+      }
+    },
+    "user-timing/mark-l3.any.js": {
+      "sha1": "f40984cf41731c1b981e2a4418cd5df12c646ac4",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "mark entries' detail and startTime are customizable.": "mark entries' detail and startTime are customizable."
+      }
+    },
+    "user-timing/mark-measure-return-objects.any.js": {
+      "sha1": "011cf623343ee1ca146d246af532aaa02d393e44",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "L3: performance.measure(name) should return an entry.": "L3: performance.measure(name) should return an entry.",
+        "L3: performance.measure(name, param1) should return an entry.": "L3: performance.measure(name, param1) should return an entry.",
+        "L3: performance.measure(name, param1, param2) should return an entry.": "L3: performance.measure(name, param1, param2) should return an entry.",
+        "L3: performance.mark(name) should return an entry.": "L3: performance.mark(name) should return an entry.",
+        "L3: performance.mark(name, param) should return an entry.": "L3: performance.mark(name, param) should return an entry."
+      }
+    },
+    "user-timing/measure-l3.any.js": {
+      "sha1": "2c7d7eacef392ce7b3eab8c566a1d2852fc3dbea",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "When the end mark is given and the start is unprovided, the end time of the measure entry should be the end mark's time, the start time should be 0.": "When the end mark is given and the start is unprovided, the end time of the measure entry should be the end mark's time, the start time should be 0.",
+        "When the start mark is given and the end is unprovided, the start time of the measure entry should be the start mark's time, the end should be now.": "When the start mark is given and the end is unprovided, the start time of the measure entry should be the start mark's time, the end should be now.",
+        "When start and end mark are both given, the start time and end time of the measure entry should be the marks' time, repectively": "When start and end mark are both given, the start time and end time of the measure entry should be the marks' time, repectively"
+      }
+    },
+    "user-timing/measure_syntax_err.any.js": {
+      "sha1": "60e8eb425e8114317bd062b9adadaf79535b7e3c",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Create a mark \"existing_mark\"": "Create a mark \"existing_mark\""
+      }
+    },
+    "user-timing/structured-serialize-detail.any.js": {
+      "sha1": "af51667ffaceee94b1dc6cb86b479f0a2263c8d5",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "The detail property in the mark constructor should be structured-clone.": "The detail property in the mark constructor should be structured-clone.",
+        "The detail property in the mark method should be structured-clone.": "The detail property in the mark method should be structured-clone.",
+        "When accessing detail from a mark entry and the detail is not provided, just return a null value.": "When accessing detail from a mark entry and the detail is not provided, just return a null value.",
+        "Trying to structured-serialize a Symbol.": "Trying to structured-serialize a Symbol.",
+        "Mark: Throw an exception when the detail property cannot be structured-serialized.": "Mark: Throw an exception when the detail property cannot be structured-serialized.",
+        "The detail property in the measure method should be structured-clone.": "The detail property in the measure method should be structured-clone.",
+        "The detail property in the measure method should be the same reference.": "The detail property in the measure method should be the same reference.",
+        "When accessing detail from a measure entry and the detail is not provided, just return a null value.": "When accessing detail from a measure entry and the detail is not provided, just return a null value.",
+        "Measure: Throw an exception when the detail property cannot be structured-serialized.": "Measure: Throw an exception when the detail property cannot be structured-serialized.",
+        "The detail object is cloned when passed to mark API.": "The detail object is cloned when passed to mark API."
+      }
+    },
+    "user-timing/user_timing_exists.any.js": {
+      "sha1": "b042938e492c9017402e07d3a551d503ec32fa91",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "self.performance.mark is defined.": "self.performance.mark is defined.",
+        "self.performance.clearMarks is defined.": "self.performance.clearMarks is defined.",
+        "self.performance.measure is defined.": "self.performance.measure is defined.",
+        "self.performance.clearMeasures is defined.": "self.performance.clearMeasures is defined."
+      }
+    },
+    "user-timing/performance-measure-invalid.worker.js": {
+      "sha1": "bd6af242bf93427ef037bf761ef0dc1943b37b7a",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "When converting 'navigationStart' to a timestamp, the global object has to be a Window object.": "When converting 'navigationStart' to a timestamp, the global object has to be a Window object.",
+        "When converting 'navigationStart' to a timestamp and a mark named 'navigationStart' exists, the global object has to be a Window object.": "When converting 'navigationStart' to a timestamp and a mark named 'navigationStart' exists, the global object has to be a Window object."
+      }
+    },
+    "user-timing/user-timing-tojson.html": {
+      "sha1": "72a7303180b68b7933df39d4183172fde06f7aac",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Test toJSON() in PerformanceMark": "Test toJSON() in PerformanceMark",
+        "Test toJSON() in PerformanceMeasure": "Test toJSON() in PerformanceMeasure"
+      }
+    },
+    "user-timing/invoke_without_parameter.html": {
+      "sha1": "f3f92467b345f839f6ca59b651c14dac6141b485",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "window.performance.mark() throws a TypeError exception when invoke without a parameter.": "window.performance.mark() throws a TypeError exception when invoke without a parameter.",
+        "window.performance.measure() throws a TypeError exception when invoke without a parameter.": "window.performance.measure() throws a TypeError exception when invoke without a parameter."
+      }
+    },
+    "user-timing/mark-measure-feature-detection.html": {
+      "sha1": "4f5bc315a3b8995345c7e5abb803d217978c8b5e",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Test PerformanceMark existence and feature detection": "Test PerformanceMark existence and feature detection",
+        "Test PerformanceMeasure existence and feature detection": "Test PerformanceMeasure existence and feature detection"
+      }
+    },
+    "user-timing/measure-with-dict.any.js": {
+      "sha1": "58b3406fa8f4268264aa793e105752a8167aa5d5",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "mark1": "mark1",
+        "measure entries' detail and start/end are customizable": "measure entries' detail and start/end are customizable",
+        "measure should throw a TypeError when passed an options object and an end time": "measure should throw a TypeError when passed an invalid argument combination",
+        "measure should throw a TypeError when passed an options object and an end mark": "measure should throw a TypeError when passed an invalid argument combination",
+        "measure cannot have a negative time stamp.": "measure should throw a TypeError when passed an invalid argument combination",
+        "measure cannot have a negative time stamp for end.": "measure should throw a TypeError when passed an invalid argument combination",
+        "measure should throw a TypeError when passed an invalid argument combination": "measure should throw a TypeError when passed an invalid argument combination"
+      }
+    },
+    "user-timing/clear_all_measures.any.js": {
+      "sha1": "5492f322e96d1b6f4c64cdfaa6e811659a22bd1b",
+      "forge": "tests/web-performance.js",
+      "subtests": {
+        "Clearing all marks remove all of them.": "Clearing all marks remove all of them. (clear_all_measures.any.js)"
+      }
+    },
+    "user-timing/mark-errors.any.js": {
+      "sha1": "625a804223048e7c2e872a9d57610e6527aa10f1",
+      "forge": "tests/web-performance.js",
+      "name_patterns": [
+        "\\}, (`)(\\[performance\\.mark\\]: )\\$\\{testInfo\\.testName\\}`\\)",
+        "\\}, (`)(\\[new PerformanceMark\\]: )\\$\\{testInfo\\.testName\\}`\\)"
+      ],
+      "expand": {
+        "[performance.mark]: ": [
+          "[performance.mark]: Number should be rejected as the mark-options.",
+          "[performance.mark]: NaN should be rejected as the mark-options.",
+          "[performance.mark]: Infinity should be rejected as the mark-options.",
+          "[performance.mark]: String should be rejected as the mark-options.",
+          "[performance.mark]: Negative startTime in mark-options should be rejected"
+        ],
+        "[new PerformanceMark]: ": [
+          "[new PerformanceMark]: Number should be rejected as the mark-options.",
+          "[new PerformanceMark]: NaN should be rejected as the mark-options.",
+          "[new PerformanceMark]: Infinity should be rejected as the mark-options.",
+          "[new PerformanceMark]: String should be rejected as the mark-options.",
+          "[new PerformanceMark]: Negative startTime in mark-options should be rejected"
+        ]
+      },
+      "subtests": {
+        "[performance.mark]: Number should be rejected as the mark-options.": "[performance.mark]: Number should be rejected as the mark-options.",
+        "[performance.mark]: NaN should be rejected as the mark-options.": "[performance.mark]: NaN should be rejected as the mark-options.",
+        "[performance.mark]: Infinity should be rejected as the mark-options.": "[performance.mark]: Infinity should be rejected as the mark-options.",
+        "[performance.mark]: String should be rejected as the mark-options.": "[performance.mark]: String should be rejected as the mark-options.",
+        "[performance.mark]: Negative startTime in mark-options should be rejected": "[performance.mark]: Negative startTime in mark-options should be rejected",
+        "[new PerformanceMark]: Number should be rejected as the mark-options.": "[new PerformanceMark]: Number should be rejected as the mark-options.",
+        "[new PerformanceMark]: NaN should be rejected as the mark-options.": "[new PerformanceMark]: NaN should be rejected as the mark-options.",
+        "[new PerformanceMark]: Infinity should be rejected as the mark-options.": "[new PerformanceMark]: Infinity should be rejected as the mark-options.",
+        "[new PerformanceMark]: String should be rejected as the mark-options.": "[new PerformanceMark]: String should be rejected as the mark-options.",
+        "[new PerformanceMark]: Negative startTime in mark-options should be rejected": "[new PerformanceMark]: Negative startTime in mark-options should be rejected"
+      }
+    },
+    "user-timing/mark.any.js": {
+      "sha1": "aa2f94356c31bb32c92fe33a43e63596c7416bff",
+      "forge": "tests/web-performance.js",
+      "name_patterns": [
+        "(?m)^\\}\\s*,\\s*(\\\")((?:\\\\.|[^\\\"\\\\])*)\\\"\\s*\\)",
+        "\\}, ()([^;]*\\bindex\\b[^;]*)\\);"
+      ],
+      "expand": {
+        "\"Entry \" + index + \" has the proper name\"": [
+          "Entry 0 has the proper name",
+          "Entry 1 has the proper name"
+        ],
+        "\"Entry \" + index + \" startTime is approximately correct (up to \" + testThreshold +\n              \"ms difference allowed)\"": [
+          "Entry 0 startTime is approximately correct (up to 20ms difference allowed)",
+          "Entry 1 startTime is approximately correct (up to 20ms difference allowed)"
+        ],
+        "\"Entry \" + index + \" has the proper entryType\"": [
+          "Entry 0 has the proper entryType",
+          "Entry 1 has the proper entryType"
+        ],
+        "\"Entry \" + index +  \" duration == 0\"": [
+          "Entry 0 duration == 0",
+          "Entry 1 duration == 0"
+        ],
+        "\"getEntriesByName(\"mark\", \"mark\")[\" + index + \"] returns an \" +\n                \"object containing a \"mark\" mark\"": [
+          "getEntriesByName(\"mark\", \"mark\")[0] returns an object containing a \"mark\" mark",
+          "getEntriesByName(\"mark\", \"mark\")[1] returns an object containing a \"mark\" mark"
+        ],
+        "\"The mark returned by getEntriesByName(\"mark\", \"mark\")[\" + index\n      + \"] matches the mark returned by \" +\n              \"getEntriesByName(\"mark\")[\" + index + \"]\"": [
+          "The mark returned by getEntriesByName(\"mark\", \"mark\")[0] matches the mark returned by getEntriesByName(\"mark\")[0]",
+          "The mark returned by getEntriesByName(\"mark\", \"mark\")[1] matches the mark returned by getEntriesByName(\"mark\")[1]"
+        ],
+        "\"getEntries()[\" + index + \"] returns an \" +\n                \"object containing a \"mark\" mark\"": [
+          "getEntries()[0] returns an object containing a \"mark\" mark",
+          "getEntries()[1] returns an object containing a \"mark\" mark"
+        ],
+        "\"The mark returned by getEntries()[\" + index\n      + \"] matches the mark returned by \" +\n              \"getEntriesByName(\"mark\")[\" + index + \"]\"": [
+          "The mark returned by getEntries()[0] matches the mark returned by getEntriesByName(\"mark\")[0]",
+          "The mark returned by getEntries()[1] matches the mark returned by getEntriesByName(\"mark\")[1]"
+        ],
+        "\"getEntriesByType(\"mark\")[\" + index + \"] returns an \" +\n                \"object containing a \"mark\" mark\"": [
+          "getEntriesByType(\"mark\")[0] returns an object containing a \"mark\" mark",
+          "getEntriesByType(\"mark\")[1] returns an object containing a \"mark\" mark"
+        ],
+        "\"The mark returned by getEntriesByType(\"mark\")[\" + index\n      + \"] matches the mark returned by \" +\n              \"getEntriesByName(\"mark\")[\" + index + \"]\"": [
+          "The mark returned by getEntriesByType(\"mark\")[0] matches the mark returned by getEntriesByName(\"mark\")[0]",
+          "The mark returned by getEntriesByType(\"mark\")[1] matches the mark returned by getEntriesByName(\"mark\")[1]"
+        ]
+      },
+      "subtests": {
+        "Entry 0 is properly created": "Entry 0 is properly created",
+        "Entry 1 is properly created": "Entry 1 is properly created",
+        "Entry 0 has the proper name": "Entry 0 has the proper name",
+        "Entry 1 has the proper name": "Entry 1 has the proper name",
+        "Entry 0 startTime is approximately correct (up to 20ms difference allowed)": "Entry 0 startTime is approximately correct (up to 20ms difference allowed)",
+        "Entry 1 startTime is approximately correct (up to 20ms difference allowed)": "Entry 1 startTime is approximately correct (up to 20ms difference allowed)",
+        "Entry 0 has the proper entryType": "Entry 0 has the proper entryType",
+        "Entry 1 has the proper entryType": "Entry 1 has the proper entryType",
+        "Entry 0 duration == 0": "Entry 0 duration == 0",
+        "Entry 1 duration == 0": "Entry 1 duration == 0",
+        "getEntriesByName(\"mark\", \"mark\")[0] returns an object containing a \"mark\" mark": "getEntriesByName(\"mark\", \"mark\")[0] returns an object containing a \"mark\" mark",
+        "getEntriesByName(\"mark\", \"mark\")[1] returns an object containing a \"mark\" mark": "getEntriesByName(\"mark\", \"mark\")[1] returns an object containing a \"mark\" mark",
+        "The mark returned by getEntriesByName(\"mark\", \"mark\")[0] matches the mark returned by getEntriesByName(\"mark\")[0]": "The mark returned by getEntriesByName(\"mark\", \"mark\")[0] matches the mark returned by getEntriesByName(\"mark\")[0]",
+        "The mark returned by getEntriesByName(\"mark\", \"mark\")[1] matches the mark returned by getEntriesByName(\"mark\")[1]": "The mark returned by getEntriesByName(\"mark\", \"mark\")[1] matches the mark returned by getEntriesByName(\"mark\")[1]",
+        "getEntries()[0] returns an object containing a \"mark\" mark": "getEntries()[0] returns an object containing a \"mark\" mark",
+        "getEntries()[1] returns an object containing a \"mark\" mark": "getEntries()[1] returns an object containing a \"mark\" mark",
+        "The mark returned by getEntries()[0] matches the mark returned by getEntriesByName(\"mark\")[0]": "The mark returned by getEntries()[0] matches the mark returned by getEntriesByName(\"mark\")[0]",
+        "The mark returned by getEntries()[1] matches the mark returned by getEntriesByName(\"mark\")[1]": "The mark returned by getEntries()[1] matches the mark returned by getEntriesByName(\"mark\")[1]",
+        "getEntriesByType(\"mark\")[0] returns an object containing a \"mark\" mark": "getEntriesByType(\"mark\")[0] returns an object containing a \"mark\" mark",
+        "getEntriesByType(\"mark\")[1] returns an object containing a \"mark\" mark": "getEntriesByType(\"mark\")[1] returns an object containing a \"mark\" mark",
+        "The mark returned by getEntriesByType(\"mark\")[0] matches the mark returned by getEntriesByName(\"mark\")[0]": "The mark returned by getEntriesByType(\"mark\")[0] matches the mark returned by getEntriesByName(\"mark\")[0]",
+        "The mark returned by getEntriesByType(\"mark\")[1] matches the mark returned by getEntriesByName(\"mark\")[1]": "The mark returned by getEntriesByType(\"mark\")[1] matches the mark returned by getEntriesByName(\"mark\")[1]"
+      }
+    },
+    "user-timing/supported-usertiming-types.any.js": {
+      "sha1": "8889f210ce27ed83b0ebc009d0c2815f06a1c300",
+      "forge": "tests/web-performance.js",
+      "expand": {
+        "'${entryType}' entries should be observable.": [
+          "'mark' entries should be observable.",
+          "'measure' entries should be observable."
+        ]
+      },
+      "subtests": {
+        "supportedEntryTypes contains 'mark' and 'measure'.": "supportedEntryTypes contains 'mark' and 'measure'.",
+        "'mark' entries should be observable.": "'mark' entries should be observable.",
+        "'measure' entries should be observable.": "'measure' entries should be observable."
+      }
+    },
+    "user-timing/invoke_with_timing_attributes.worker.js": {
+      "sha1": "f86e2132ced139cfe712a20ee4f64ba9e44459d2",
+      "forge": "tests/web-performance.js",
+      "name_patterns": [
+        "\\}, (\\\")(performance\\.mark should not throw if used with timing attribute )\\\" \\+ attrName",
+        "\\}, (\\\")(performance\\.measure should not throw if used with timing attribute )\\\" \\+ attrName"
+      ],
+      "expand": {
+        "performance.mark should not throw if used with timing attribute ": [
+          "performance.mark should not throw if used with timing attribute (every attribute) in workers"
+        ],
+        "performance.measure should not throw if used with timing attribute ": [
+          "performance.measure should not throw if used with timing attribute (every attribute) in workers"
+        ]
+      },
+      "subtests": {
+        "performance.mark should not throw if used with timing attribute (every attribute) in workers": "performance.mark should not throw if used with timing attribute (every attribute) in workers",
+        "performance.measure should not throw if used with timing attribute (every attribute) in workers": "performance.measure should not throw if used with timing attribute (every attribute) in workers"
+      }
+    },
+    "user-timing/mark_exceptions.html": {
+      "sha1": "1de4a88033a936d8e4eabac7ff6db8d71056605e",
+      "forge": "tests/web-performance.js",
+      "name_patterns": [
+        "\\}\\s*,\\s*([\\\"'`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1\\s*\\)",
+        "\\}, (\\\")(window\\.performance\\.mark\\(\\\\\\\"\\\" \\+ attrName)"
+      ],
+      "expand": {
+        "window.performance.mark(\"\" + attrName": [
+          "window.performance.mark(<a Navigation Timing attribute>) throws a SyntaxError exception (every attribute)"
+        ]
+      },
+      "subtests": {
+        "window.performance.mark() throws a TypeError exception.": "window.performance.mark() throws a TypeError exception.",
+        "window.performance.mark(<a Navigation Timing attribute>) throws a SyntaxError exception (every attribute)": {
+          "not_applicable": "In a window a mark may not be named after a Navigation Timing attribute; Forge's global is not a window (like a worker's: invoke_with_timing_attributes.worker.js)."
+        }
+      }
+    },
+    "user-timing/measure-exceptions.html": {
+      "sha1": "f16560b82ce7320a1bc366a0575ed7151e25a44d",
+      "forge": "tests/web-performance.js",
+      "expand": {
+        "Passing '${name}' as a mark to measure API should cause error when the mark is empty.": [
+          "Passing <a Navigation Timing attribute> as a mark to measure API should cause error when the mark is empty (every attribute)"
+        ],
+        "Passing ${each} as a mark to measure API should cause error.": [
+          "Passing 51.15 as a mark to measure API should cause error.",
+          "Passing DoesNotExist as a mark to measure API should cause error."
+        ]
+      },
+      "subtests": {
+        "Should throw": "Should throw",
+        "Passing <a Navigation Timing attribute> as a mark to measure API should cause error when the mark is empty (every attribute)": {
+          "not_applicable": "Navigation Timing attributes as marks need a window; Forge's global is not one (it throws a TypeError, as a worker does: performance-measure-invalid.worker.js)."
+        },
+        "Passing 51.15 as a mark to measure API should cause error.": "Passing 51.15 as a mark to measure API should cause error.",
+        "Passing DoesNotExist as a mark to measure API should cause error.": "Passing DoesNotExist as a mark to measure API should cause error."
+      }
+    },
+    "WebCryptoAPI/getRandomValues.any.js": {
+      "sha1": "37669c2196e8dcf36d630f3f884c31a71974add7",
+      "forge": "tests/web-crypto.js",
+      "name_patterns": [
+        "(?m)^\\}\\s*,\\s*(\\\")((?:\\\\.|[^\\\"\\\\])*)\\\"\\s*\\)",
+        "\\}, (\\\")(Integer array: |Large length: |Null arrays: |Subclass of )\\\" \\+ array\\)"
+      ],
+      "expand": {
+        "Integer array: ": [
+          "Integer array: (every integer array type)"
+        ],
+        "Large length: ": [
+          "Large length: (every integer array type)"
+        ],
+        "Null arrays: ": [
+          "Null arrays: (every integer array type)"
+        ],
+        "Subclass of ": [
+          "Subclass of (every integer array type)"
+        ]
+      },
+      "subtests": {
+        "Float16 arrays": "Float16 arrays",
+        "Float arrays": "Float arrays",
+        "DataView": "DataView",
+        "Integer array: (every integer array type)": "Integer array: (every integer array type)",
+        "Large length: (every integer array type)": "Large length: (every integer array type)",
+        "Null arrays: (every integer array type)": "Null arrays: (every integer array type)",
+        "Subclass of (every integer array type)": "Subclass of (every integer array type)"
+      }
+    },
+    "WebCryptoAPI/randomUUID.https.any.js": {
+      "sha1": "ba98fe2a94aa02b4780c9e25114efda59e1dc4b2",
+      "forge": "tests/web-crypto.js",
+      "subtests": {
+        "namespace format": "namespace format",
+        "version set": "version set",
+        "variant set": "variant set"
+      }
+    },
+    "WebCryptoAPI/digest/digest.https.any.js": {
+      "sha1": "b9f0e77207062bf9eac48da2e9218c447a2f1104",
+      "forge": "tests/web-crypto.js",
+      "name_patterns": [
+        "\\}, (\\\")(empty algorithm object with )\\\" \\+ size\\)",
+        "\\}, ()(badName \\+ \\\" with \\\" \\+ size)\\)"
+      ],
+      "expand": {
+        "empty algorithm object with ": [
+          "empty algorithm object with <size> (every size)"
+        ],
+        "badName + \" with \" + size": [
+          "<bad name> with <size> (every bad name and size)"
+        ]
+      },
+      "subtests": {
+        "empty algorithm object with <size> (every size)": "empty algorithm object with <size> (every size)",
+        "<bad name> with <size> (every bad name and size)": "<bad name> with <size> (every bad name and size)"
+      }
+    },
+    "WebCryptoAPI/digest/digest.js": {
+      "sha1": "9cd488c975fa73c2b590aa0967a8e334cf120d9c",
+      "forge": "tests/web-crypto.js",
+      "name_patterns": [
+        "\\}, ()(vector\\.label(?: \\+ '[^']*')?)\\)"
+      ],
+      "expand": {
+        "vector.label": [
+          "<name> with <size> source data (every vector)"
+        ],
+        "vector.label + ' and altered buffer during call'": [
+          "<NAME> with <size> source data and altered buffer during call (every vector)"
+        ],
+        "vector.label + ' and altered buffer after call'": [
+          "<NAME> with <size> source data and altered buffer after call (every vector)"
+        ],
+        "vector.label + ' and transferred buffer during call'": [
+          "<NAME> with <size> source data and transferred buffer during call (every vector)"
+        ],
+        "vector.label + ' and transferred buffer after call'": [
+          "<NAME> with <size> source data and transferred buffer after call (every vector)"
+        ]
+      },
+      "subtests": {
+        "<name> with <size> source data (every vector)": "<name> with <size> source data (every vector)",
+        "<NAME> with <size> source data and altered buffer during call (every vector)": "<NAME> with <size> source data and altered buffer during call (every vector)",
+        "<NAME> with <size> source data and altered buffer after call (every vector)": "<NAME> with <size> source data and altered buffer after call (every vector)",
+        "<NAME> with <size> source data and transferred buffer during call (every vector)": "<NAME> with <size> source data and transferred buffer during call (every vector)",
+        "<NAME> with <size> source data and transferred buffer after call (every vector)": "<NAME> with <size> source data and transferred buffer after call (every vector)"
+      }
     }
   }
 }

@@ -88,6 +88,22 @@ const matches: boolean = new URLPattern({ pathname: "/x/*" }).test({ pathname: "
 void bookId; void matches; void pat.hasRegExpGroups;
 // @ts-expect-error  the components are read-only
 pat.pathname = "/";
+// Phase 10.6: performance and crypto.
+const started: number = performance.now() + performance.timeOrigin;
+const markEntry: PerformanceMark = performance.mark("m", { detail: { a: 1 }, startTime: 1 });
+const measureEntry: PerformanceMeasure = performance.measure("x", { start: "m", duration: 2 });
+new PerformanceObserver((list, observer) => { void list.getEntries().length; observer.disconnect(); })
+  .observe({ type: "mark", buffered: true });
+const filled: Uint32Array = crypto.getRandomValues(new Uint32Array(4));
+const uuid: string = crypto.randomUUID();
+const digestPromise: Promise<ArrayBuffer> = crypto.subtle.digest("SHA-256", new Uint8Array([1]));
+const quotaError = new QuotaExceededError("full", { quota: 1, requested: 2 });
+void started; void markEntry.detail; void measureEntry.duration; void filled; void uuid; void digestPromise;
+void (quotaError.quota === null);
+// @ts-expect-error  floating-point arrays are refused
+crypto.getRandomValues(new Float64Array(1));
+// @ts-expect-error  crypto is read-only
+crypto = crypto;
 
 // @ts-expect-error  the signal option takes an AbortSignal
 target.addEventListener("x", () => {}, { signal: controller });

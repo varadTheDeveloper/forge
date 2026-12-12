@@ -42,4 +42,5 @@ PHASE10_DESIGN.md section 4.
 | 10.4 | `webmessaging/*.any.js`, `webmessaging/message-channels/` (all of it) and `html/webappapis/structured-clone/` (all of it) |
 | 10.5 | `url/` (all of it; its JSON data files are vendored, below) |
 | 10.5.2 | `urlpattern/` (all of it; `urlpatterntestdata.json` is vendored too) |
+| 10.6 | `hr-time/`, `user-timing/`, `WebCryptoAPI/digest/` (all of them), and `WebCryptoAPI/getRandomValues.any.js`, `randomUUID.https.any.js`, `historical.any.js`, `sharedarraybuffer.https.any.js` (the rest of `WebCryptoAPI/` comes with 10.6.1 and 10.6.2) |
 | 10.1, 10.2 | Transcribed before this record existed (`tests/web-apis.js`, `tests/web-events.js`); to be added |

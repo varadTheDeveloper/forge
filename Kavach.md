@@ -77,9 +77,12 @@ if a function exists without a row, or a row without a function. The web
 APIs of Phase 10 (`DOMException`, `TextEncoder`, `TextDecoder`, `atob`,
 `btoa`, `EventTarget`, `Event`, `reportError`, `self`, `navigator`, the
 `on…` handlers, `AbortController`, `AbortSignal`, `structuredClone`,
-`MessageChannel`, `URL`, `URLSearchParams`, `URLPattern`, ...) have one row each
-with no permission: none of them reaches outside the process
-(PHASE10_DESIGN.md).
+`MessageChannel`, `URL`, `URLSearchParams`, `URLPattern`, `performance`,
+`crypto`, ...) have one row each with no permission: none of them reaches
+outside the process (PHASE10_DESIGN.md). `crypto` reads the operating
+system's random number generator and hashes with Windows CNG, inside the
+process, as every web runtime allows without a prompt; `performance.now()`
+is a 0.1 ms clock (no finer timer exists in Forge).
 
 ### Loading modules (Phase 9.1)
 

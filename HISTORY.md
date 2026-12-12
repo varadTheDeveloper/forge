@@ -4372,3 +4372,86 @@ vendored. One new `kavach/Ops.h` row, `Permission::None`.
 build warnings; all 64 self-tests and all 51 runtime tests (including
 "URLPattern (10.5.2)", "URLPattern data (10.5.2)", the extended
 "isolation (9.3)" and "fuzz-natives.js") passed.
+
+## Phase 10.6: performance and crypto (2026-11-22)
+
+`performance` (High Resolution Time, Performance Timeline, User Timing
+Level 3), `crypto` (`getRandomValues`, `randomUUID`, `subtle.digest`) and
+WebIDL's `QuotaExceededError`. PHASE10_DESIGN.md section 10 has the
+details.
+
+**performance.** `now()` is the 0.1 ms monotonic clock of `Event.timeStamp`
+(10.2); `timeOrigin` is the start time, read once. Marks, measures (the
+options dictionary, `detail` as a structured clone, `duration`),
+`PerformanceMark` (constructible), `PerformanceMeasure`,
+`PerformanceObserver` (`type`, `entryTypes`, `buffered`, `takeRecords`,
+`droppedEntriesCount`; callbacks in a task) and
+`PerformanceObserverEntryList`, all in `runtime/WebApis.js`. Each realm has
+its own timeline; the `performance` object is frozen and the global
+property `[Replaceable]`. Navigation Timing names throw in `measure()`, as
+in a worker.
+
+**crypto.** The new `runtime/Crypto.{h,cpp}`: random bytes from
+`BCryptGenRandom` (system-preferred RNG; `getrandom()` elsewhere) and
+SHA-1/256/384/512 digests through CNG (`BCryptHashData`; Windows only for
+now). New natives `timeOrigin`, `getRandomValues`, `digest`; `moz.build`
+links `bcrypt`. `digest()` normalizes the algorithm first, then copies and
+hashes the bytes in one native call, and settles its promise in a task.
+The other `SubtleCrypto` operations reject with `NotSupportedError` until
+Phases 10.6.1 and 10.6.2 (key algorithms on CNG); `CryptoKey` exists.
+
+**Tests.** `tests/web-performance.js` (the `hr-time/` and `user-timing/`
+subtests that need no document or worker, transcribed, and Forge's
+checks), `tests/web-crypto.js` (`getRandomValues.any.js`,
+`randomUUID.https.any.js`, every WPT digest vector with its mutation and
+transfer variants, and Forge's checks), `runtime/CryptoTest.cpp` in both CI
+test jobs (FIPS 180-4 vectors on Windows), new `webby` checks (marks,
+random values and digests across compartments), the new methods in
+`tests/fuzz-natives.js` (a `SubtleCrypto` method must never throw
+synchronously), and types. `tests/wpt/coverage.json` now tracks
+`hr-time/`, `user-timing/` and `WebCryptoAPI/digest/`: 458 subtests covered
+in all (121 new), 53 subtests and 81 files not applicable (4 and 41 new:
+documents, workers, Navigation Timing, idlharness). Twelve new
+`kavach/Ops.h` rows, all `Permission::None`.
+
+**Local Windows verification (2026-12-10).** The Phase 10.6 baseline and
+the updated code built against the pinned SpiderMonkey ESR 153 with zero
+compiler warnings. The updated binary passed Forge's self-test and six
+web API suites (443 checks), including performance and Web Crypto. The
+standalone MSVC crypto test passed all ten checks. TypeScript and the WPT
+coverage record also passed their checks.
+
+Windows digests now use CNG's predefined SHA algorithm handles, which
+avoid opening and closing an algorithm provider for every call. Unknown
+native hash selectors fail, and the random-bytes binding reports failure
+if it cannot fill a nonempty view.
+
+Measured SHA-256 through `crypto.subtle.digest` in batches of 64 after
+warm-up, using `performance.now()` inside each process. Both builds ran
+on the same Windows machine. The table gives the median of seven runs
+per build, with run order alternating and matching digest checksums.
+
+| Input and calls | Before | After |
+|---|---:|---:|
+| 64 bytes, 50,000 calls | 122.6 ms | 87.2 ms |
+| 4 KiB, 20,000 calls | 86.6 ms | 72.4 ms |
+
+### Phase 10.6 follow-up (2026-12-12)
+
+Digest lookup now checks the length before comparing names and handles
+canonical names directly. Mixed ASCII case still works. The regression
+test for an oversized name failed on 526a201 and passes now. Unknown
+names produce a fixed-size error message.
+
+On Windows, the pinned ESR 153 build completed with zero compiler warnings.
+The self-test, all 53 runtime cases and all 25 MSVC test programs passed.
+The Web API tests cancel their timeout on completion. The runner cleans
+only its own scratch trees. A separate matching directory survived the run.
+
+With the same SHA-256 workload as above, 11 alternating runs per build
+gave these median times compared with 526a201 on the same machine.
+
+| Input and calls | 526a201 | Updated lookup |
+|---|---:|---:|
+| 64 bytes, 50,000 calls | 89.9 ms | 79.6 ms |
+| 4 KiB, 20,000 calls | 75.0 ms | 69.9 ms |

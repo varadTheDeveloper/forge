@@ -21,6 +21,7 @@ SOURCES += [
     "kavach/SecureFs.cpp",
     "runtime/Compartments.cpp",
     "runtime/Console.cpp",
+    "runtime/Crypto.cpp",
     "runtime/Encoding.cpp",
     "runtime/Fs.cpp",
     "runtime/Idna.cpp",
@@ -43,6 +44,9 @@ SOURCES += [
 # mach build — don't rely on the pragma alone here.
 OS_LIBS += [
     "ws2_32",
+    # Phase 10.6: CNG (runtime/Crypto.cpp), the Web Cryptography API's
+    # random numbers and digests.
+    "bcrypt",
 ]
 
 USE_LIBS += [

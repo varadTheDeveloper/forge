@@ -11,7 +11,8 @@
 //
 //   1. Forge did not crash and the call either returned or threw an Error
 //      (never a bare string or other odd value).
-//   2. A Promise-returning fs function never threw synchronously.
+//   2. A Promise-returning fs function (Phase 10.6: or SubtleCrypto
+//      operation) never threw synchronously.
 //   3. Any `code` on an error is one of Forge's error codes.
 //   4. Natives that promise never to run script code (everything except
 //      print, the timer functions and the web APIs, see CallSites.md) did
@@ -340,7 +341,13 @@ const WEB = ["atob", "btoa", "TextEncoder.encode", "TextEncoder.encodeInto", "Te
              "URLSearchParams.delete", "URLSearchParams.set", "URLSearchParams.sort",
              "URLSearchParams.forEach", "URLSearchParams.toString",
              // Phase 10.5.2
-             "new URLPattern", "URLPattern.test", "URLPattern.exec"];
+             "new URLPattern", "URLPattern.test", "URLPattern.exec",
+             // Phase 10.6
+             "Performance.now", "Performance.mark", "Performance.measure", "Performance.clearMarks",
+             "Performance.clearMeasures", "Performance.getEntriesByName", "new PerformanceMark",
+             "new PerformanceObserver", "PerformanceObserver.observe", "PerformanceObserver.takeRecords",
+             "Crypto.getRandomValues", "Crypto.randomUUID", "SubtleCrypto.digest", "SubtleCrypto.importKey",
+             "new QuotaExceededError"];
 natives.push({ name: "atob", fn: atob, self: globalThis });
 natives.push({ name: "btoa", fn: btoa, self: globalThis });
 natives.push({ name: "TextEncoder.encode", fn: TextEncoder.prototype.encode, self: webEncoder });
@@ -423,6 +430,24 @@ for (const params of webParams) {
     natives.push({ name: `URLSearchParams.${method}`, fn: URLSearchParams.prototype[method], self: params });
   }
 }
+// Phase 10.6: performance and crypto. The SubtleCrypto operations return
+// promises and must never throw synchronously (WebIDL).
+for (const method of ["now", "mark", "measure", "clearMarks", "clearMeasures", "getEntriesByName"]) {
+  natives.push({ name: `Performance.${method}`, fn: Performance.prototype[method], self: performance });
+}
+natives.push({ name: "new PerformanceMark", fn(...a) { return new PerformanceMark(...a); }, self: undefined });
+natives.push({ name: "new PerformanceObserver", fn(...a) { return new PerformanceObserver(...a); }, self: undefined });
+const webObserver = new PerformanceObserver(() => {});
+for (const method of ["observe", "takeRecords"]) {
+  natives.push({ name: `PerformanceObserver.${method}`, fn: PerformanceObserver.prototype[method], self: webObserver });
+}
+for (const method of ["getRandomValues", "randomUUID"]) {
+  natives.push({ name: `Crypto.${method}`, fn: Crypto.prototype[method], self: crypto });
+}
+for (const method of ["digest", "importKey"]) {
+  natives.push({ name: `SubtleCrypto.${method}`, fn: SubtleCrypto.prototype[method], self: crypto.subtle });
+}
+natives.push({ name: "new QuotaExceededError", fn(...a) { return new QuotaExceededError(...a); }, self: undefined });
 
 // These may run script code by design (CallSites.md): print converts with
 // ToString and the timer functions convert the delay or id with ToNumber;
@@ -602,6 +627,11 @@ if (natives.length < 59) {
   violation(`only ${natives.length} natives were found; expected at least 59`);
 }
 
+// The natives that return a promise (and so must never throw).
+function returnsPromise(name) {
+  return (name.startsWith("fs.") && !name.endsWith("Sync")) || name.startsWith("SubtleCrypto.");
+}
+
 for (let i = 0; i < totalCalls; i++) {
   const native = pick(natives);
   const args = argumentsFor(native);
@@ -629,7 +659,7 @@ for (let i = 0; i < totalCalls; i++) {
   if (threw) {
     throws++;
     checkThrown(native, thrown, args);
-    if (native.name.startsWith("fs.") && !native.name.endsWith("Sync")) {
+    if (returnsPromise(native.name)) {
       violation(`${native.name}: threw synchronously instead of rejecting (${describe(args)})`);
     }
   }
@@ -638,7 +668,7 @@ for (let i = 0; i < totalCalls; i++) {
     if (typeof result === "number") {
       timers.push(result);
     }
-  } else if (native.name.startsWith("fs.") && !native.name.endsWith("Sync")) {
+  } else if (returnsPromise(native.name)) {
     if (!(result instanceof Promise)) {
       violation(`${native.name}: did not return a Promise`);
     } else {

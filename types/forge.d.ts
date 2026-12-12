@@ -5,7 +5,8 @@
 // web-standard APIs: DOMException, TextEncoder, TextDecoder, atob, btoa;
 // events (Event, EventTarget, CustomEvent, ErrorEvent,
 // PromiseRejectionEvent), reportError, self, navigator and the global
-// event handlers. Use them with
+// event handlers; and the later Phase 10 APIs (abort, messaging, URL,
+// URLPattern, performance, crypto). Use them with
 // TypeScript or a JavaScript editor:
 //
 //   /// <reference path="path/to/forge/types/forge.d.ts" />
@@ -766,6 +767,151 @@ declare global {
     [Symbol.iterator](): IterableIterator<[string, string]>;
     toString(): string;
   }
+
+  /**
+   * A DOMException for an exceeded quota (WebIDL, Phase 10.6): its name is
+   * "QuotaExceededError" and its code 22. `quota` and `requested` may be
+   * null (crypto.getRandomValues() leaves both null).
+   */
+  class QuotaExceededError extends DOMException {
+    constructor(message?: string, options?: { quota?: number; requested?: number });
+    readonly quota: number | null;
+    readonly requested: number | null;
+  }
+
+  /** An entry of the performance timeline (Phase 10.6). */
+  class PerformanceEntry {
+    readonly name: string;
+    /** "mark" or "measure": Forge records user timing entries only. */
+    readonly entryType: string;
+    /** Milliseconds since the time origin. */
+    readonly startTime: number;
+    readonly duration: number;
+    toJSON(): { name: string; entryType: string; startTime: number; duration: number };
+  }
+
+  interface PerformanceMarkOptions {
+    /** Copied with structuredClone; null when not given. */
+    detail?: any;
+    startTime?: number;
+  }
+
+  interface PerformanceMeasureOptions {
+    detail?: any;
+    start?: string | number;
+    duration?: number;
+    end?: string | number;
+  }
+
+  class PerformanceMark extends PerformanceEntry {
+    /** Makes a mark without adding it to the timeline. */
+    constructor(markName: string, markOptions?: PerformanceMarkOptions);
+    readonly detail: any;
+  }
+
+  class PerformanceMeasure extends PerformanceEntry {
+    readonly detail: any;
+  }
+
+  /**
+   * High Resolution Time and User Timing (Phase 10.6). `now()` is
+   * monotonic, in milliseconds since the program started, in steps of
+   * 0.1 ms. Each realm (the program, each package compartment) has its own
+   * timeline.
+   */
+  class Performance extends EventTarget {
+    now(): number;
+    /** The program's start, in milliseconds since the Unix epoch. */
+    readonly timeOrigin: number;
+    toJSON(): { timeOrigin: number };
+    mark(markName: string, markOptions?: PerformanceMarkOptions): PerformanceMark;
+    clearMarks(markName?: string): void;
+    /**
+     * A mark name never names a Navigation Timing attribute in Forge (its
+     * global is not a window): "navigationStart" and the others throw.
+     */
+    measure(measureName: string, startOrMeasureOptions?: string | PerformanceMeasureOptions,
+            endMark?: string): PerformanceMeasure;
+    clearMeasures(measureName?: string): void;
+    getEntries(): PerformanceEntry[];
+    getEntriesByType(type: string): PerformanceEntry[];
+    getEntriesByName(name: string, type?: string): PerformanceEntry[];
+  }
+
+  class PerformanceObserverEntryList {
+    getEntries(): PerformanceEntry[];
+    getEntriesByType(type: string): PerformanceEntry[];
+    getEntriesByName(name: string, type?: string): PerformanceEntry[];
+  }
+
+  interface PerformanceObserverInit {
+    entryTypes?: string[];
+    type?: string;
+    buffered?: boolean;
+  }
+
+  class PerformanceObserver {
+    constructor(callback: (entries: PerformanceObserverEntryList, observer: PerformanceObserver,
+                           options?: { droppedEntriesCount?: number }) => void);
+    observe(options: PerformanceObserverInit): void;
+    disconnect(): void;
+    takeRecords(): PerformanceEntry[];
+    /** ["mark", "measure"]. */
+    static readonly supportedEntryTypes: readonly string[];
+  }
+
+  /** [Replaceable]: assigning to `performance` replaces the property. */
+  var performance: Performance;
+
+  type ForgeBufferSource = ArrayBuffer | ArrayBufferView;
+  type ForgeIntegerArray = Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array |
+    Int32Array | Uint32Array | BigInt64Array | BigUint64Array;
+
+  /** A key of the Web Cryptography API. Key operations arrive in Phase 10.6.1. */
+  class CryptoKey {
+    readonly type: "secret" | "private" | "public";
+    readonly extractable: boolean;
+    readonly algorithm: object;
+    readonly usages: string[];
+  }
+
+  /**
+   * The Web Cryptography API's SubtleCrypto (Phase 10.6): `digest` with
+   * SHA-1, SHA-256, SHA-384 and SHA-512. The other operations reject with a
+   * NotSupportedError until Phase 10.6.1 and 10.6.2.
+   */
+  class SubtleCrypto {
+    digest(algorithm: string | { name: string }, data: ForgeBufferSource): Promise<ArrayBuffer>;
+    encrypt(algorithm: string | object, key: CryptoKey, data: ForgeBufferSource): Promise<ArrayBuffer>;
+    decrypt(algorithm: string | object, key: CryptoKey, data: ForgeBufferSource): Promise<ArrayBuffer>;
+    sign(algorithm: string | object, key: CryptoKey, data: ForgeBufferSource): Promise<ArrayBuffer>;
+    verify(algorithm: string | object, key: CryptoKey, signature: ForgeBufferSource,
+           data: ForgeBufferSource): Promise<boolean>;
+    generateKey(algorithm: string | object, extractable: boolean, keyUsages: string[]): Promise<any>;
+    deriveKey(algorithm: string | object, baseKey: CryptoKey, derivedKeyType: string | object,
+              extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
+    deriveBits(algorithm: string | object, baseKey: CryptoKey, length?: number | null): Promise<ArrayBuffer>;
+    importKey(format: string, keyData: ForgeBufferSource | object, algorithm: string | object,
+              extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
+    exportKey(format: string, key: CryptoKey): Promise<ArrayBuffer | object>;
+    wrapKey(format: string, key: CryptoKey, wrappingKey: CryptoKey,
+            wrapAlgorithm: string | object): Promise<ArrayBuffer>;
+    unwrapKey(format: string, wrappedKey: ForgeBufferSource, unwrappingKey: CryptoKey,
+              unwrapAlgorithm: string | object, unwrappedKeyAlgorithm: string | object,
+              extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
+  }
+
+  /** Random values from the operating system's generator (Phase 10.6). */
+  class Crypto {
+    readonly subtle: SubtleCrypto;
+    /** Fills an integer typed array (at most 65536 bytes) and returns it. */
+    getRandomValues<T extends ForgeIntegerArray>(array: T): T;
+    /** A random (version 4) UUID, lowercase. */
+    randomUUID(): `${string}-${string}-${string}-${string}-${string}`;
+  }
+
+  /** Read-only. */
+  const crypto: Crypto;
 
   /**
    * The global object's events. "error" (an uncaught exception) and

@@ -21,6 +21,7 @@
 #include "js/PropertySpec.h"
 #include "js/Promise.h"
 #include "js/SavedFrameAPI.h"
+#include "js/SharedArrayBuffer.h"
 #include "js/SourceText.h"
 #include "js/StructuredClone.h"
 #include "js/Stack.h"
@@ -37,6 +38,7 @@
 #include "forge-core/memory/MakeUnique.h"
 #include "forge-core/memory/UniquePtr.h"
 #include "forge-core/memory/Vector.h"
+#include "runtime/Crypto.h"
 #include "runtime/Encoding.h"
 #include "runtime/JsUtil.h"
 #include "runtime/Url.h"
@@ -76,6 +78,19 @@ const char* const kWebApiGlobalNames[] = {
     "URLSearchParams",
     // Phase 10.5.2
     "URLPattern",
+    // Phase 10.6
+    "Crypto",
+    "CryptoKey",
+    "Performance",
+    "PerformanceEntry",
+    "PerformanceMark",
+    "PerformanceMeasure",
+    "PerformanceObserver",
+    "PerformanceObserverEntryList",
+    "QuotaExceededError",
+    "SubtleCrypto",
+    "crypto",
+    "performance",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);
@@ -111,6 +126,9 @@ bool g_reportingException = false;
 
 /// The time origin of Event.timeStamp (and, in Phase 10.6, performance).
 std::chrono::steady_clock::time_point g_timeOrigin;
+/// Phase 10.6: the time origin as a Unix time in microseconds
+/// (performance.timeOrigin), read from the wall clock at the same moment.
+long long g_timeOriginUnixMicroseconds = 0;
 bool g_timeOriginSet = false;
 
 /// A native called with arguments WebApis.js never passes: a bug in Forge,
@@ -1799,6 +1817,163 @@ bool NativeUrlCanonicalize(JSContext* cx, unsigned argc, JS::Value* vp)
     return true;
 }
 
+// -------------------------------------------------------------------------
+// Phase 10.6: performance and crypto (runtime/Crypto.h)
+// -------------------------------------------------------------------------
+
+/// timeOrigin() -> the time origin as milliseconds since the Unix epoch,
+/// in steps of 0.1 ms like now().
+bool NativeTimeOrigin(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    args.rval().setDouble(static_cast<double>(g_timeOriginUnixMicroseconds / 100) / 10.0);
+    (void)cx;
+    return true;
+}
+
+/// getRandomValues(view) -> 0 when `view` was filled with random bytes;
+/// 1 if it is not an integer typed array (TypeMismatchError); 2 if it is
+/// longer than 65536 bytes (QuotaExceededError); 3 if it is not an
+/// ArrayBufferView at all (TypeError). The checks are in the order of the
+/// Web Cryptography API.
+bool NativeGetRandomValues(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+
+    if (args.length() < 1)
+    {
+        return Misuse(cx, "getRandomValues");
+    }
+
+    JSObject* view = args[0].isObject() ? js::CheckedUnwrapStatic(&args[0].toObject()) : nullptr;
+
+    // A view of shared memory is not an ArrayBufferView here (the argument
+    // is not [AllowShared]); Forge has no shared memory, so this is only a
+    // guard.
+    if (view == nullptr || !JS_IsArrayBufferViewObject(view) || JS::IsArrayBufferViewShared(view))
+    {
+        args.rval().setInt32(3);
+        return true;
+    }
+
+    switch (JS_GetArrayBufferViewType(view))
+    {
+    case JS::Scalar::Int8:
+    case JS::Scalar::Uint8:
+    case JS::Scalar::Uint8Clamped:
+    case JS::Scalar::Int16:
+    case JS::Scalar::Uint16:
+    case JS::Scalar::Int32:
+    case JS::Scalar::Uint32:
+    case JS::Scalar::BigInt64:
+    case JS::Scalar::BigUint64:
+        break;
+    default:
+        // Floats, and DataView (MaxTypedArrayViewType).
+        args.rval().setInt32(1);
+        return true;
+    }
+
+    const size_t length = JS_GetArrayBufferViewByteLength(view);
+
+    if (length > 65536)
+    {
+        args.rval().setInt32(2);
+        return true;
+    }
+
+    if (length == 0)
+    {
+        args.rval().setInt32(0);
+        return true;
+    }
+
+    bool filled = false;
+    {
+        JS::AutoCheckCannotGC nogc;
+        bool isSharedMemory = false;
+        void* data = JS_GetArrayBufferViewData(view, &isSharedMemory, nogc);
+        filled = data != nullptr && !isSharedMemory &&
+                 crypto::RandomBytes(static_cast<u8*>(data), static_cast<Size>(length));
+    }
+
+    if (!filled)
+    {
+        JS_ReportErrorASCII(cx, "Forge: the system's random number generator failed");
+        return false;
+    }
+
+    args.rval().setInt32(0);
+    return true;
+}
+
+/// digest(hash, data) -> a new ArrayBuffer with the digest of the bytes of
+/// `data` (a BufferSource: a detached one has no bytes), or null if `data`
+/// is a view of shared memory (not [AllowShared]; Forge has no shared
+/// memory, so this is only a guard). `hash` is runtime/Crypto.h's Hash
+/// number. Throws a plain error only if the system cannot compute digests
+/// (not on Windows).
+bool NativeDigest(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+
+    if (args.length() < 2 || !args[0].isInt32() || args[0].toInt32() < 0 ||
+        args[0].toInt32() > static_cast<int32_t>(crypto::Hash::Sha512) || !args[1].isObject())
+    {
+        return Misuse(cx, "digest");
+    }
+
+    const crypto::Hash hash = static_cast<crypto::Hash>(args[0].toInt32());
+    u8 out[crypto::kMaxDigestLength];
+    bool ok = false;
+    {
+        // The bytes are read and hashed with no chance of a GC (or of
+        // script running) in between.
+        JS::AutoCheckCannotGC nogc;
+        const u8* data = nullptr;
+        size_t length = 0;
+
+        if (!BufferSourceBytes(&args[1].toObject(), &data, &length))
+        {
+            return Misuse(cx, "digest");
+        }
+
+        JSObject* view = js::CheckedUnwrapStatic(&args[1].toObject());
+
+        if (view != nullptr && JS_IsArrayBufferViewObject(view) && JS::IsArrayBufferViewShared(view))
+        {
+            args.rval().setNull();
+            return true;
+        }
+
+        ok = crypto::Digest(hash, data, static_cast<Size>(length), out);
+    }
+
+    if (!ok)
+    {
+        JS_ReportErrorASCII(cx, "Forge: digests are not available on this system yet");
+        return false;
+    }
+
+    const size_t outLength = static_cast<size_t>(crypto::DigestLength(hash));
+    JS::RootedObject buffer(cx, JS::NewArrayBuffer(cx, outLength));
+
+    if (!buffer)
+    {
+        return false;
+    }
+
+    {
+        JS::AutoCheckCannotGC nogc;
+        bool isSharedMemory = false;
+        uint8_t* bytes = JS::GetArrayBufferData(buffer, &isSharedMemory, nogc);
+        memcpy(bytes, out, outLength);
+    }
+
+    args.rval().setObject(*buffer);
+    return true;
+}
+
 const JSFunctionSpec kNatives[] = {
     JS_FN("makeError", NativeMakeError, 3, 0),
     JS_FN("forward", NativeForward, 4, 0),
@@ -1826,6 +2001,10 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("formEncode", NativeFormEncode, 1, 0),
     // Phase 10.5.2
     JS_FN("urlCanonicalize", NativeUrlCanonicalize, 3, 0),
+    // Phase 10.6
+    JS_FN("timeOrigin", NativeTimeOrigin, 0, 0),
+    JS_FN("getRandomValues", NativeGetRandomValues, 1, 0),
+    JS_FN("digest", NativeDigest, 2, 0),
     JS_FS_END,
 };
 
@@ -1893,6 +2072,8 @@ bool DefineWebApis(JSContext* cx, JS::HandleObject global, WebRealm kind)
 
         g_programGlobal = made.Value().Release();
         g_timeOrigin = std::chrono::steady_clock::now();
+        g_timeOriginUnixMicroseconds = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
         g_timeOriginSet = true;
     }
     else if (g_programGlobal == nullptr || !g_timeOriginSet)

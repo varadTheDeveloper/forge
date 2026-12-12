@@ -87,6 +87,11 @@
   const WeakRefDeref = uncurryThis(WeakRef.prototype.deref);
   // Phase 10.4
   const MapDelete = uncurryThis(Map.prototype.delete);
+  // Phase 10.6
+  const PromiseCtor = Promise;
+  const Uint8ArrayCtor = Uint8Array;
+  const StringFromCharCode = String.fromCharCode;
+  const StringPrototypeCharCodeAt = uncurryThis(String.prototype.charCodeAt);
 
   const {
     makeError,
@@ -112,6 +117,9 @@
     formParse,
     formEncode,
     urlCanonicalize,
+    timeOrigin: nativeTimeOrigin,
+    getRandomValues: nativeGetRandomValues,
+    digest: nativeDigest,
   } = natives;
 
   // makeError kinds. The stack of an error made by makeError starts at the
@@ -347,6 +355,80 @@
   // from Function.prototype, which `class ... extends Error` would not give.
   ObjectSetPrototypeOf(DOMException.prototype, ErrorPrototype);
   defineInterface(DOMException, 'DOMException', legacyConstants);
+
+  // QuotaExceededError (WebIDL), Phase 10.6: a DOMException with a quota
+  // and a requested amount (either may be null). Made like DOMException,
+  // without `extends`, so making one never calls a parent that user code
+  // put in place.
+  const quotaRecords = new WeakMapCtor();
+
+  function makeQuotaExceededError(proto, message, quota, requested) {
+    const error = makeError(kError, undefined, proto);
+    WeakMapSet(domExceptions, error, ObjectFreeze({
+      __proto__: null, name: 'QuotaExceededError', message, code: 22,
+    }));
+    WeakMapSet(quotaRecords, error, ObjectFreeze({ __proto__: null, quota, requested }));
+    return error;
+  }
+
+  // WebIDL double: a finite number.
+  function toDouble(value, where) {
+    const number = +value;
+
+    if (number !== number || number === Infinity || number === -Infinity) {
+      throw typeError(`${where} is not a finite number.`);
+    }
+
+    return number;
+  }
+
+  class QuotaExceededError {
+    constructor(message = undefined, options = undefined) {
+      message = message === undefined ? '' : `${message}`;
+      const dictionary = toDictionary(options, 'QuotaExceededError constructor');
+      let quota = null;
+      let requested = null;
+
+      if (dictionary !== undefined) {
+        const quotaValue = dictionary.quota;
+
+        if (quotaValue !== undefined) {
+          quota = toDouble(quotaValue, "QuotaExceededError constructor: 'quota'");
+        }
+
+        const requestedValue = dictionary.requested;
+
+        if (requestedValue !== undefined) {
+          requested = toDouble(requestedValue, "QuotaExceededError constructor: 'requested'");
+        }
+      }
+
+      if ((quota !== null && quota < 0) || (requested !== null && requested < 0)) {
+        throw rangeError('QuotaExceededError constructor: quota and requested cannot be negative.');
+      }
+
+      if (quota !== null && requested !== null && requested < quota) {
+        throw rangeError('QuotaExceededError constructor: requested cannot be less than quota.');
+      }
+
+      return makeQuotaExceededError(ObjectGetPrototypeOf(this), message, quota, requested);
+    }
+
+    get quota() {
+      const record = WeakMapGet(quotaRecords, this);
+      return record !== undefined ? record.quota : notBranded('QuotaExceededError', 'quota', this, arguments);
+    }
+
+    get requested() {
+      const record = WeakMapGet(quotaRecords, this);
+      return record !== undefined ? record.requested
+                                  : notBranded('QuotaExceededError', 'requested', this, arguments);
+    }
+  }
+
+  ObjectSetPrototypeOf(QuotaExceededError, DOMException);
+  ObjectSetPrototypeOf(QuotaExceededError.prototype, DOMException.prototype);
+  defineInterface(QuotaExceededError, 'QuotaExceededError', undefined);
 
   // ------------------------------------------------------------------
   // TextEncoder (Encoding Standard)
@@ -4569,6 +4651,1039 @@
   }
 
   defineInterface(URLPattern, 'URLPattern', undefined);
+
+  // ------------------------------------------------------------------
+  // performance (High Resolution Time, Performance Timeline, User
+  // Timing), Phase 10.6
+  // ------------------------------------------------------------------
+
+  // PerformanceEntry -> { __proto__: null, name, entryType, startTime,
+  // duration, detail }.
+  const entryRecords = new WeakMapCtor();
+
+  function makeEntry(proto, name, entryType, startTime, duration, detail) {
+    const entry = createPlatformObject(proto, kPlatformObject);
+    WeakMapSet(entryRecords, entry, {
+      __proto__: null, name, entryType, startTime, duration, detail,
+    });
+    return entry;
+  }
+
+  // The read-only attributes of PerformanceTiming (Navigation Timing). Only
+  // a Window can convert them to timestamps; Forge's global is not one.
+  const kTimingAttributes = {
+    __proto__: null, navigationStart: true, unloadEventStart: true, unloadEventEnd: true,
+    redirectStart: true, redirectEnd: true, fetchStart: true, domainLookupStart: true,
+    domainLookupEnd: true, connectStart: true, connectEnd: true, secureConnectionStart: true,
+    requestStart: true, responseStart: true, responseEnd: true, domLoading: true,
+    domInteractive: true, domContentLoadedEventStart: true, domContentLoadedEventEnd: true,
+    domComplete: true, loadEventStart: true, loadEventEnd: true,
+  };
+
+  class PerformanceEntry {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get name() {
+      const r = WeakMapGet(entryRecords, this);
+      return r !== undefined ? r.name : notBranded('PerformanceEntry', 'name', this, arguments);
+    }
+
+    get entryType() {
+      const r = WeakMapGet(entryRecords, this);
+      return r !== undefined ? r.entryType : notBranded('PerformanceEntry', 'entryType', this, arguments);
+    }
+
+    get startTime() {
+      const r = WeakMapGet(entryRecords, this);
+      return r !== undefined ? r.startTime : notBranded('PerformanceEntry', 'startTime', this, arguments);
+    }
+
+    get duration() {
+      const r = WeakMapGet(entryRecords, this);
+      return r !== undefined ? r.duration : notBranded('PerformanceEntry', 'duration', this, arguments);
+    }
+
+    toJSON() {
+      const r = WeakMapGet(entryRecords, this);
+
+      if (r === undefined) {
+        return notBranded('PerformanceEntry', 'toJSON', this, arguments);
+      }
+
+      const json = {};
+      defineData(json, 'name', r.name);
+      defineData(json, 'entryType', r.entryType);
+      defineData(json, 'startTime', r.startTime);
+      defineData(json, 'duration', r.duration);
+      return json;
+    }
+  }
+
+  defineInterface(PerformanceEntry, 'PerformanceEntry', undefined);
+
+  // `detail`: a structured clone of the value given (null if none).
+  function cloneDetail(value, where) {
+    if (value === undefined || value === null) {
+      return null;
+    }
+
+    const message = serializeMessage(value, newList(), where);
+    return deserializeMessage(message, where, { __proto__: null, ports: undefined });
+  }
+
+  // WebIDL DOMHighResTimeStamp (a double).
+  function toTimeStamp(value, where) {
+    return toDouble(value, where);
+  }
+
+  // PerformanceMarkOptions: { any detail; DOMHighResTimeStamp startTime }.
+  // Creates the mark (User Timing, "PerformanceMark constructor" steps).
+  function createMark(proto, markName, markOptions, where) {
+    const name = `${markName}`;
+    const dictionary = toDictionary(markOptions, where);
+    const detailValue = dictionary === undefined ? undefined : dictionary.detail;
+    const startValue = dictionary === undefined ? undefined : dictionary.startTime;
+    let startTime;
+
+    if (startValue !== undefined) {
+      startTime = toTimeStamp(startValue, `${where}: 'startTime'`);
+
+      if (startTime < 0) {
+        throw typeError(`${where}: 'startTime' cannot be negative.`);
+      }
+    } else {
+      startTime = now();
+    }
+
+    return makeEntry(proto, name, 'mark', startTime, 0, cloneDetail(detailValue, where));
+  }
+
+  class PerformanceMark {
+    constructor(markName, markOptions = undefined) {
+      requireArguments(arguments.length, 1, 'PerformanceMark constructor');
+      const proto = isObject(new.target.prototype) ? new.target.prototype : PerformanceMark.prototype;
+      return createMark(proto, markName, markOptions, 'PerformanceMark constructor');
+    }
+
+    get detail() {
+      const r = WeakMapGet(entryRecords, this);
+      return r !== undefined && r.entryType === 'mark' ? r.detail
+        : notBranded('PerformanceMark', 'detail', this, arguments);
+    }
+  }
+
+  ObjectSetPrototypeOf(PerformanceMark, PerformanceEntry);
+  ObjectSetPrototypeOf(PerformanceMark.prototype, PerformanceEntry.prototype);
+  defineInterface(PerformanceMark, 'PerformanceMark', undefined);
+
+  class PerformanceMeasure {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get detail() {
+      const r = WeakMapGet(entryRecords, this);
+      return r !== undefined && r.entryType === 'measure' ? r.detail
+        : notBranded('PerformanceMeasure', 'detail', this, arguments);
+    }
+  }
+
+  ObjectSetPrototypeOf(PerformanceMeasure, PerformanceEntry);
+  ObjectSetPrototypeOf(PerformanceMeasure.prototype, PerformanceEntry.prototype);
+  defineInterface(PerformanceMeasure, 'PerformanceMeasure', undefined);
+
+  // The performance entry buffer of this realm's user timing entries, in the
+  // order they were added.
+  let userTimingBuffer = newList();
+
+  // A stable sort by startTime (a merge sort over the list).
+  function sortByStartTime(list) {
+    const count = list.length;
+    let from = listCopy(list, undefined);
+    let to = newList();
+
+    for (let width = 1; width < count; width *= 2) {
+      for (let start = 0; start < count; start += 2 * width) {
+        const middle = MathMin(start + width, count);
+        const end = MathMin(start + 2 * width, count);
+        let left = start;
+        let right = middle;
+
+        for (let k = start; k < end; k++) {
+          if (left < middle && (right >= end ||
+              WeakMapGet(entryRecords, from[left]).startTime <= WeakMapGet(entryRecords, from[right]).startTime)) {
+            to[k] = from[left++];
+          } else {
+            to[k] = from[right++];
+          }
+        }
+      }
+
+      to.length = count;
+      const swap = from;
+      from = to;
+      to = swap;
+    }
+
+    return from;
+  }
+
+  // The "filter buffer by name and type" steps, then chronological order.
+  function filterEntries(buffer, name, type) {
+    const result = newList();
+
+    for (let i = 0; i < buffer.length; i++) {
+      const r = WeakMapGet(entryRecords, buffer[i]);
+
+      if ((name === undefined || r.name === name) && (type === undefined || r.entryType === type)) {
+        listAppend(result, buffer[i]);
+      }
+    }
+
+    return toArray(sortByStartTime(result));
+  }
+
+  // The "convert a mark to a timestamp" steps.
+  function markToTimestamp(mark, where) {
+    if (typeof mark === 'string') {
+      if (kTimingAttributes[mark] === true) {
+        // "Convert a name to a timestamp": the global object is not a Window.
+        throw typeError(`${where}: '${mark}' is a Navigation Timing name, which only a window has.`);
+      }
+
+      for (let i = userTimingBuffer.length - 1; i >= 0; i--) {
+        const r = WeakMapGet(entryRecords, userTimingBuffer[i]);
+
+        if (r.entryType === 'mark' && r.name === mark) {
+          return r.startTime;
+        }
+      }
+
+      throw new DOMException(`${where}: there is no mark named '${mark}'.`, 'SyntaxError');
+    }
+
+    if (mark < 0) {
+      throw typeError(`${where}: a timestamp cannot be negative.`);
+    }
+
+    return mark;
+  }
+
+  // (DOMString or DOMHighResTimeStamp): a number stays a number, anything
+  // else becomes a string.
+  function toMarkOrTime(value, where) {
+    return typeof value === 'number' ? toTimeStamp(value, where) : `${value}`;
+  }
+
+  // ---- PerformanceObserver ----
+
+  // The registered performance observers of this realm, each
+  // { __proto__: null, observer, options (a list) }.
+  const registeredObservers = newList();
+  // PerformanceObserver -> { __proto__: null, callback, buffer, type
+  // ('undefined', 'single' or 'multiple'), requiresDroppedEntries }.
+  const observerStates = new WeakMapCtor();
+  let observerTaskQueued = false;
+  const kSupportedEntryTypes = ObjectFreeze(['mark', 'measure']);
+
+  function isSupportedEntryType(type) {
+    return type === 'mark' || type === 'measure';
+  }
+
+  function registrationOf(observer) {
+    for (let i = 0; i < registeredObservers.length; i++) {
+      if (registeredObservers[i].observer === observer) {
+        return registeredObservers[i];
+      }
+    }
+
+    return undefined;
+  }
+
+  function queueObserverTask() {
+    if (observerTaskQueued) {
+      return;
+    }
+
+    observerTaskQueued = true;
+    queueTask(() => {
+      observerTaskQueued = false;
+      const observers = listCopy(registeredObservers, undefined);
+
+      for (let i = 0; i < observers.length; i++) {
+        const observer = observers[i].observer;
+        const state = WeakMapGet(observerStates, observer);
+        const entries = state.buffer;
+
+        if (entries.length === 0) {
+          continue;
+        }
+
+        state.buffer = newList();
+        const list = createPlatformObject(PerformanceObserverEntryList.prototype, kPlatformObject);
+        WeakMapSet(observerEntryLists, list, entries);
+        const options = {};
+
+        if (state.requiresDroppedEntries) {
+          defineData(options, 'droppedEntriesCount', 0);
+          state.requiresDroppedEntries = false;
+        }
+
+        try {
+          ReflectApply(state.callback, observer, [list, observer, options]);
+        } catch (error) {
+          reportException(error, 0);
+        }
+      }
+    });
+  }
+
+  // The "queue a PerformanceEntry" steps.
+  function queueEntry(entry) {
+    const type = WeakMapGet(entryRecords, entry).entryType;
+    let interested = false;
+
+    for (let i = 0; i < registeredObservers.length; i++) {
+      const registration = registeredObservers[i];
+      let matches = false;
+
+      for (let j = 0; j < registration.options.length; j++) {
+        const options = registration.options[j];
+
+        if (options.type === type || (options.entryTypes !== undefined && listIncludes(options.entryTypes, type))) {
+          matches = true;
+        }
+      }
+
+      if (matches) {
+        listAppend(WeakMapGet(observerStates, registration.observer).buffer, entry);
+        interested = true;
+      }
+    }
+
+    if (interested) {
+      queueObserverTask();
+    }
+  }
+
+  function listIncludes(list, value) {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] === value) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  // WebIDL sequence<DOMString>.
+  function toStringSequence(value, where) {
+    if (!isObject(value)) {
+      throw typeError(`${where} is not a sequence.`);
+    }
+
+    const method = value[SymbolIterator];
+
+    if (typeof method !== 'function') {
+      throw typeError(`${where} is not iterable.`);
+    }
+
+    const items = iterateToList(value, method, where);
+    const result = newList();
+
+    for (let i = 0; i < items.length; i++) {
+      listAppend(result, `${items[i]}`);
+    }
+
+    return result;
+  }
+
+  class PerformanceObserver {
+    constructor(callback) {
+      requireArguments(arguments.length, 1, 'PerformanceObserver constructor');
+
+      if (typeof callback !== 'function') {
+        throw typeError('PerformanceObserver constructor: the callback is not a function.');
+      }
+
+      const self = platformObject(new.target, PerformanceObserver.prototype);
+      WeakMapSet(observerStates, self, {
+        __proto__: null, callback, buffer: newList(), type: 'undefined', requiresDroppedEntries: false,
+      });
+      return self;
+    }
+
+    observe(options = undefined) {
+      const state = WeakMapGet(observerStates, this);
+
+      if (state === undefined) {
+        return notBranded('PerformanceObserver', 'observe', this, arguments);
+      }
+
+      // PerformanceObserverInit, members in lexicographic order.
+      const dictionary = toDictionary(options, 'PerformanceObserver.observe');
+      const init = { __proto__: null, buffered: undefined, entryTypes: undefined, type: undefined };
+
+      if (dictionary !== undefined) {
+        const buffered = dictionary.buffered;
+        init.buffered = buffered === undefined ? undefined : !!buffered;
+        const entryTypes = dictionary.entryTypes;
+        init.entryTypes = entryTypes === undefined ? undefined
+          : toStringSequence(entryTypes, "PerformanceObserver.observe: 'entryTypes'");
+        const type = dictionary.type;
+        init.type = type === undefined ? undefined : `${type}`;
+      }
+
+      if (init.entryTypes === undefined && init.type === undefined) {
+        throw typeError("PerformanceObserver.observe: give 'entryTypes' or 'type'.");
+      }
+
+      if (init.entryTypes !== undefined && (init.type !== undefined || init.buffered !== undefined)) {
+        throw typeError("PerformanceObserver.observe: 'entryTypes' cannot be combined with 'type' or 'buffered'.");
+      }
+
+      if (state.type === 'undefined') {
+        state.type = init.entryTypes !== undefined ? 'multiple' : 'single';
+      }
+
+      if ((state.type === 'single' && init.entryTypes !== undefined) ||
+          (state.type === 'multiple' && init.type !== undefined)) {
+        throw new DOMException('PerformanceObserver.observe: an observer cannot switch between ' +
+                               "'entryTypes' and 'type'.", 'InvalidModificationError');
+      }
+
+      state.requiresDroppedEntries = true;
+      let registration = registrationOf(this);
+
+      if (state.type === 'multiple') {
+        const types = newList();
+
+        for (let i = 0; i < init.entryTypes.length; i++) {
+          if (isSupportedEntryType(init.entryTypes[i])) {
+            listAppend(types, init.entryTypes[i]);
+          }
+        }
+
+        if (types.length === 0) {
+          return undefined;
+        }
+
+        const entry = { __proto__: null, entryTypes: types, type: undefined, buffered: undefined };
+
+        if (registration !== undefined) {
+          registration.options = newList();
+          listAppend(registration.options, entry);
+        } else {
+          const list = newList();
+          listAppend(list, entry);
+          listAppend(registeredObservers, { __proto__: null, observer: this, options: list });
+        }
+
+        return undefined;
+      }
+
+      if (!isSupportedEntryType(init.type)) {
+        return undefined;
+      }
+
+      const entry = { __proto__: null, entryTypes: undefined, type: init.type, buffered: init.buffered };
+
+      if (registration !== undefined) {
+        let replaced = false;
+
+        for (let i = 0; i < registration.options.length; i++) {
+          if (registration.options[i].type === init.type) {
+            registration.options[i] = entry;
+            replaced = true;
+          }
+        }
+
+        if (!replaced) {
+          listAppend(registration.options, entry);
+        }
+      } else {
+        const list = newList();
+        listAppend(list, entry);
+        registration = { __proto__: null, observer: this, options: list };
+        listAppend(registeredObservers, registration);
+      }
+
+      if (init.buffered) {
+        for (let i = 0; i < userTimingBuffer.length; i++) {
+          if (WeakMapGet(entryRecords, userTimingBuffer[i]).entryType === init.type) {
+            listAppend(state.buffer, userTimingBuffer[i]);
+          }
+        }
+
+        queueObserverTask();
+      }
+
+      return undefined;
+    }
+
+    disconnect() {
+      const state = WeakMapGet(observerStates, this);
+
+      if (state === undefined) {
+        return notBranded('PerformanceObserver', 'disconnect', this, arguments);
+      }
+
+      for (let i = 0; i < registeredObservers.length; i++) {
+        if (registeredObservers[i].observer === this) {
+          for (let j = i; j + 1 < registeredObservers.length; j++) {
+            registeredObservers[j] = registeredObservers[j + 1];
+          }
+
+          registeredObservers.length = registeredObservers.length - 1;
+          break;
+        }
+      }
+
+      state.buffer = newList();
+      return undefined;
+    }
+
+    takeRecords() {
+      const state = WeakMapGet(observerStates, this);
+
+      if (state === undefined) {
+        return notBranded('PerformanceObserver', 'takeRecords', this, arguments);
+      }
+
+      const records = state.buffer;
+      state.buffer = newList();
+      return toArray(records);
+    }
+
+    static get supportedEntryTypes() {
+      return kSupportedEntryTypes;
+    }
+  }
+
+  defineInterface(PerformanceObserver, 'PerformanceObserver', undefined);
+
+  // PerformanceObserverEntryList -> its entries (a list).
+  const observerEntryLists = new WeakMapCtor();
+
+  class PerformanceObserverEntryList {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    getEntries() {
+      const entries = WeakMapGet(observerEntryLists, this);
+      return entries !== undefined ? filterEntries(entries, undefined, undefined)
+        : notBranded('PerformanceObserverEntryList', 'getEntries', this, arguments);
+    }
+
+    getEntriesByType(type) {
+      const entries = WeakMapGet(observerEntryLists, this);
+
+      if (entries === undefined) {
+        return notBranded('PerformanceObserverEntryList', 'getEntriesByType', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'PerformanceObserverEntryList.getEntriesByType');
+      return filterEntries(entries, undefined, `${type}`);
+    }
+
+    getEntriesByName(name, type = undefined) {
+      const entries = WeakMapGet(observerEntryLists, this);
+
+      if (entries === undefined) {
+        return notBranded('PerformanceObserverEntryList', 'getEntriesByName', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'PerformanceObserverEntryList.getEntriesByName');
+      return filterEntries(entries, `${name}`, type === undefined ? undefined : `${type}`);
+    }
+  }
+
+  defineInterface(PerformanceObserverEntryList, 'PerformanceObserverEntryList', undefined);
+
+  // ---- Performance ----
+
+  class Performance {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    now() {
+      if (this !== performanceObject) {
+        return notBranded('Performance', 'now', this, arguments);
+      }
+
+      return now();
+    }
+
+    get timeOrigin() {
+      return this === performanceObject ? nativeTimeOrigin()
+        : notBranded('Performance', 'timeOrigin', this, arguments);
+    }
+
+    toJSON() {
+      if (this !== performanceObject) {
+        return notBranded('Performance', 'toJSON', this, arguments);
+      }
+
+      const json = {};
+      defineData(json, 'timeOrigin', nativeTimeOrigin());
+      return json;
+    }
+
+    getEntries() {
+      return this === performanceObject ? filterEntries(userTimingBuffer, undefined, undefined)
+        : notBranded('Performance', 'getEntries', this, arguments);
+    }
+
+    getEntriesByType(type) {
+      if (this !== performanceObject) {
+        return notBranded('Performance', 'getEntriesByType', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'Performance.getEntriesByType');
+      return filterEntries(userTimingBuffer, undefined, `${type}`);
+    }
+
+    getEntriesByName(name, type = undefined) {
+      if (this !== performanceObject) {
+        return notBranded('Performance', 'getEntriesByName', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'Performance.getEntriesByName');
+      return filterEntries(userTimingBuffer, `${name}`, type === undefined ? undefined : `${type}`);
+    }
+
+    mark(markName, markOptions = undefined) {
+      if (this !== performanceObject) {
+        return notBranded('Performance', 'mark', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'Performance.mark');
+      const entry = createMark(PerformanceMark.prototype, markName, markOptions, 'Performance.mark');
+      queueEntry(entry);
+      listAppend(userTimingBuffer, entry);
+      return entry;
+    }
+
+    clearMarks(markName = undefined) {
+      if (this !== performanceObject) {
+        return notBranded('Performance', 'clearMarks', this, arguments);
+      }
+
+      clearUserTiming('mark', markName === undefined ? undefined : `${markName}`);
+      return undefined;
+    }
+
+    measure(measureName, startOrMeasureOptions = undefined, endMark = undefined) {
+      if (this !== performanceObject) {
+        return notBranded('Performance', 'measure', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'Performance.measure');
+      const where = 'Performance.measure';
+      const name = `${measureName}`;
+      // (DOMString or PerformanceMeasureOptions): undefined, null and
+      // objects are the dictionary (members in lexicographic order).
+      let options;
+      let startString;
+
+      if (startOrMeasureOptions === undefined || startOrMeasureOptions === null || isObject(startOrMeasureOptions)) {
+        const dictionary = toDictionary(startOrMeasureOptions, where);
+        options = { __proto__: null, detail: undefined, duration: undefined, end: undefined, start: undefined };
+
+        if (dictionary !== undefined) {
+          options.detail = dictionary.detail;
+          const duration = dictionary.duration;
+          options.duration = duration === undefined ? undefined : toTimeStamp(duration, `${where}: 'duration'`);
+          const end = dictionary.end;
+          options.end = end === undefined ? undefined : toMarkOrTime(end, `${where}: 'end'`);
+          const start = dictionary.start;
+          options.start = start === undefined ? undefined : toMarkOrTime(start, `${where}: 'start'`);
+        }
+      } else {
+        startString = `${startOrMeasureOptions}`;
+      }
+
+      const end = endMark === undefined ? undefined : toMarkOrTime(endMark, `${where}: endMark`);
+      const hasOptions = options !== undefined &&
+        (options.start !== undefined || options.end !== undefined || options.duration !== undefined ||
+         options.detail !== undefined);
+
+      if (hasOptions) {
+        if (end !== undefined) {
+          throw typeError(`${where}: an end mark cannot be combined with a dictionary.`);
+        }
+
+        if (options.start === undefined && options.end === undefined) {
+          throw typeError(`${where}: the dictionary needs 'start' or 'end'.`);
+        }
+
+        if (options.start !== undefined && options.duration !== undefined && options.end !== undefined) {
+          throw typeError(`${where}: 'start', 'duration' and 'end' cannot all be given.`);
+        }
+      }
+
+      let endTime;
+
+      if (end !== undefined) {
+        endTime = markToTimestamp(end, where);
+      } else if (hasOptions && options.end !== undefined) {
+        endTime = markToTimestamp(options.end, where);
+      } else if (hasOptions && options.start !== undefined && options.duration !== undefined) {
+        endTime = markToTimestamp(options.start, where) + markToTimestamp(options.duration, where);
+      } else {
+        endTime = now();
+      }
+
+      let startTime;
+
+      if (hasOptions && options.start !== undefined) {
+        startTime = markToTimestamp(options.start, where);
+      } else if (hasOptions && options.duration !== undefined && options.end !== undefined) {
+        startTime = endTime - markToTimestamp(options.duration, where);
+      } else if (startString !== undefined) {
+        startTime = markToTimestamp(startString, where);
+      } else {
+        startTime = 0;
+      }
+
+      const detail = hasOptions ? cloneDetail(options.detail, where) : null;
+      const entry = makeEntry(PerformanceMeasure.prototype, name, 'measure', startTime, endTime - startTime, detail);
+      queueEntry(entry);
+      listAppend(userTimingBuffer, entry);
+      return entry;
+    }
+
+    clearMeasures(measureName = undefined) {
+      if (this !== performanceObject) {
+        return notBranded('Performance', 'clearMeasures', this, arguments);
+      }
+
+      clearUserTiming('measure', measureName === undefined ? undefined : `${measureName}`);
+      return undefined;
+    }
+  }
+
+  function clearUserTiming(type, name) {
+    const kept = newList();
+
+    for (let i = 0; i < userTimingBuffer.length; i++) {
+      const r = WeakMapGet(entryRecords, userTimingBuffer[i]);
+
+      if (r.entryType !== type || (name !== undefined && r.name !== name)) {
+        listAppend(kept, userTimingBuffer[i]);
+      }
+    }
+
+    userTimingBuffer = kept;
+  }
+
+  ObjectSetPrototypeOf(Performance, EventTarget);
+  ObjectSetPrototypeOf(Performance.prototype, EventTarget.prototype);
+  defineInterface(Performance, 'Performance', undefined);
+
+  // One per realm, frozen like navigator (its state is not on the object).
+  const performanceObject = createPlatformObject(Performance.prototype, kPlatformObject);
+  WeakMapSet(eventTargets, performanceObject, new MapCtor());
+  ObjectFreeze(performanceObject);
+
+  // ------------------------------------------------------------------
+  // crypto (Web Cryptography API), Phase 10.6
+  // ------------------------------------------------------------------
+
+  // Digests, by normalized name (the algorithms registered for "digest").
+  // Numbers are runtime/Crypto.h's Hash.
+  const kDigestAlgorithms = { __proto__: null, 'SHA-1': 0, 'SHA-256': 1, 'SHA-384': 2, 'SHA-512': 3 };
+  // The "normalize an algorithm" steps for "digest": an AlgorithmIdentifier
+  // (an object, or a string as { name }) to its native hash selector, or a
+  // thrown TypeError (no name) or NotSupportedError (unknown name).
+  function normalizeDigestAlgorithm(algorithm) {
+    let name;
+
+    if (isObject(algorithm)) {
+      const value = algorithm.name;
+
+      if (value === undefined) {
+        throw typeError("SubtleCrypto: the algorithm needs a 'name'.");
+      }
+
+      name = `${value}`;
+    } else {
+      name = `${algorithm}`;
+    }
+
+    // Bound the work before looking up or copying a caller-provided name.
+    // The only registered names are SHA-1, SHA-256, SHA-384 and SHA-512.
+    if (name.length === 5 || name.length === 7) {
+      const direct = kDigestAlgorithms[name];
+      if (direct !== undefined) {
+        return direct;
+      }
+
+      if ((name[0] === 's' || name[0] === 'S') &&
+          (name[1] === 'h' || name[1] === 'H') &&
+          (name[2] === 'a' || name[2] === 'A')) {
+        const hash = kDigestAlgorithms['SHA' + StringPrototypeSlice(name, 3)];
+        if (hash !== undefined) {
+          return hash;
+        }
+      }
+    }
+
+    throw new DOMException('SubtleCrypto: unsupported digest algorithm.', 'NotSupportedError');
+  }
+
+  // A promise of this realm, resolved or rejected in a task of its own, as
+  // the Web Cryptography API resolves its promises.
+  function settleInTask(work) {
+    return new PromiseCtor((resolve, reject) => {
+      let outcome;
+      let failed = false;
+
+      try {
+        outcome = work();
+      } catch (error) {
+        failed = true;
+        outcome = error;
+      }
+
+      queueTask(() => (failed ? reject(outcome) : resolve(outcome)));
+    });
+  }
+
+  // CryptoKey -> its record (made by the key operations of Phase 10.6.1).
+  const cryptoKeys = new WeakMapCtor();
+
+  class CryptoKey {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get type() {
+      const r = WeakMapGet(cryptoKeys, this);
+      return r !== undefined ? r.type : notBranded('CryptoKey', 'type', this, arguments);
+    }
+
+    get extractable() {
+      const r = WeakMapGet(cryptoKeys, this);
+      return r !== undefined ? r.extractable : notBranded('CryptoKey', 'extractable', this, arguments);
+    }
+
+    get algorithm() {
+      const r = WeakMapGet(cryptoKeys, this);
+      return r !== undefined ? r.algorithm : notBranded('CryptoKey', 'algorithm', this, arguments);
+    }
+
+    get usages() {
+      const r = WeakMapGet(cryptoKeys, this);
+      return r !== undefined ? r.usages : notBranded('CryptoKey', 'usages', this, arguments);
+    }
+  }
+
+  defineInterface(CryptoKey, 'CryptoKey', undefined);
+
+  // The key operations arrive in Phase 10.6.1 and 10.6.2: until then they
+  // reject with a NotSupportedError (as an unsupported algorithm does),
+  // after the WebIDL argument count check.
+  function notYetSupported(operation, count, required) {
+    return settleInTask(() => {
+      requireArguments(count, required, `SubtleCrypto.${operation}`);
+      throw new DOMException(`SubtleCrypto.${operation}: no algorithm supports this operation yet ` +
+                             '(Forge Phase 10.6.1).', 'NotSupportedError');
+    });
+  }
+
+  // A promise-returning operation reports a failed brand check (as every
+  // other exception) by a rejected promise (WebIDL).
+  function subtleNotBranded(member, self, args) {
+    try {
+      return notBranded('SubtleCrypto', member, self, args);
+    } catch (error) {
+      return new PromiseCtor((resolve, reject) => reject(error));
+    }
+  }
+
+  class SubtleCrypto {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    digest(algorithm, data) {
+      if (this !== subtleObject) {
+        return subtleNotBranded('digest', this, arguments);
+      }
+
+      const count = arguments.length;
+      return settleInTask(() => {
+        requireArguments(count, 2, 'SubtleCrypto.digest');
+        // WebIDL first (the BufferSource type), then the standard's steps:
+        // normalize (which can run user code), then copy the bytes.
+        if (!isBufferSource(data)) {
+          throw typeError('SubtleCrypto.digest: data is not an ArrayBuffer or a view of one.');
+        }
+
+        const hash = normalizeDigestAlgorithm(algorithm);
+        const digest = nativeDigest(hash, data);
+
+        if (digest === null) {
+          throw typeError('SubtleCrypto.digest: data is a view of shared memory.');
+        }
+
+        return digest;
+      });
+    }
+
+    encrypt(algorithm, key, data) {
+      return this === subtleObject ? notYetSupported('encrypt', arguments.length, 3)
+        : subtleNotBranded('encrypt', this, arguments);
+    }
+
+    decrypt(algorithm, key, data) {
+      return this === subtleObject ? notYetSupported('decrypt', arguments.length, 3)
+        : subtleNotBranded('decrypt', this, arguments);
+    }
+
+    sign(algorithm, key, data) {
+      return this === subtleObject ? notYetSupported('sign', arguments.length, 3)
+        : subtleNotBranded('sign', this, arguments);
+    }
+
+    verify(algorithm, key, signature, data) {
+      return this === subtleObject ? notYetSupported('verify', arguments.length, 4)
+        : subtleNotBranded('verify', this, arguments);
+    }
+
+    generateKey(algorithm, extractable, keyUsages) {
+      return this === subtleObject ? notYetSupported('generateKey', arguments.length, 3)
+        : subtleNotBranded('generateKey', this, arguments);
+    }
+
+    deriveKey(algorithm, baseKey, derivedKeyType, extractable, keyUsages) {
+      return this === subtleObject ? notYetSupported('deriveKey', arguments.length, 5)
+        : subtleNotBranded('deriveKey', this, arguments);
+    }
+
+    deriveBits(algorithm, baseKey, length = undefined) {
+      return this === subtleObject ? notYetSupported('deriveBits', arguments.length, 2)
+        : subtleNotBranded('deriveBits', this, arguments);
+    }
+
+    importKey(format, keyData, algorithm, extractable, keyUsages) {
+      return this === subtleObject ? notYetSupported('importKey', arguments.length, 5)
+        : subtleNotBranded('importKey', this, arguments);
+    }
+
+    exportKey(format, key) {
+      return this === subtleObject ? notYetSupported('exportKey', arguments.length, 2)
+        : subtleNotBranded('exportKey', this, arguments);
+    }
+
+    wrapKey(format, key, wrappingKey, wrapAlgorithm) {
+      return this === subtleObject ? notYetSupported('wrapKey', arguments.length, 4)
+        : subtleNotBranded('wrapKey', this, arguments);
+    }
+
+    unwrapKey(format, wrappedKey, unwrappingKey, unwrapAlgorithm, unwrappedKeyAlgorithm, extractable, keyUsages) {
+      return this === subtleObject ? notYetSupported('unwrapKey', arguments.length, 7)
+        : subtleNotBranded('unwrapKey', this, arguments);
+    }
+  }
+
+  defineInterface(SubtleCrypto, 'SubtleCrypto', undefined);
+  const subtleObject = ObjectFreeze(createPlatformObject(SubtleCrypto.prototype, kPlatformObject));
+
+  const kHexDigits = '0123456789abcdef';
+
+  class Crypto {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get subtle() {
+      return this === cryptoObject ? subtleObject : notBranded('Crypto', 'subtle', this, arguments);
+    }
+
+    getRandomValues(array) {
+      if (this !== cryptoObject) {
+        return notBranded('Crypto', 'getRandomValues', this, arguments);
+      }
+
+      requireArguments(arguments.length, 1, 'Crypto.getRandomValues');
+      const status = nativeGetRandomValues(array);
+
+      if (status === 1) {
+        throw new DOMException('Crypto.getRandomValues: the array is not an integer typed array.',
+                               'TypeMismatchError');
+      }
+
+      if (status === 2) {
+        throw makeQuotaExceededError(QuotaExceededError.prototype,
+          'Crypto.getRandomValues: the array is longer than 65536 bytes.', null, null);
+      }
+
+      if (status === 3) {
+        throw typeError('Crypto.getRandomValues: the argument is not an ArrayBufferView.');
+      }
+
+      return array;
+    }
+
+    randomUUID() {
+      if (this !== cryptoObject) {
+        return notBranded('Crypto', 'randomUUID', this, arguments);
+      }
+
+      const bytes = new Uint8ArrayCtor(16);
+      nativeGetRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0F) | 0x40;
+      bytes[8] = (bytes[8] & 0x3F) | 0x80;
+      let result = '';
+
+      for (let i = 0; i < 16; i++) {
+        if (i === 4 || i === 6 || i === 8 || i === 10) {
+          result += '-';
+        }
+
+        result += kHexDigits[bytes[i] >> 4] + kHexDigits[bytes[i] & 0x0F];
+      }
+
+      return result;
+    }
+  }
+
+  defineInterface(Crypto, 'Crypto', undefined);
+  const cryptoObject = ObjectFreeze(createPlatformObject(Crypto.prototype, kPlatformObject));
+
+  // The global attributes: `performance` ([Replaceable]) and `crypto`
+  // ([SameObject], read-only).
+  const performanceAttributes = {
+    get performance() {
+      checkGlobal(this);
+      return performanceObject;
+    },
+    set performance(value) {
+      checkGlobal(this);
+      ObjectDefineProperty(global, 'performance', {
+        value, writable: true, enumerable: true, configurable: true,
+      });
+    },
+    get crypto() {
+      checkGlobal(this);
+      return cryptoObject;
+    },
+  };
+
+  const performanceAttributeNames = ['performance', 'crypto'];
+
+  for (let i = 0; i < performanceAttributeNames.length; i++) {
+    const desc = ObjectGetOwnPropertyDescriptor(performanceAttributes, performanceAttributeNames[i]);
+    ObjectDefineProperty(global, performanceAttributeNames[i], {
+      get: desc.get, set: desc.set, enumerable: true, configurable: true,
+    });
+  }
 
   // ------------------------------------------------------------------
   // Uncaught errors and rejections, called by C++ (WebApis.cpp) in the

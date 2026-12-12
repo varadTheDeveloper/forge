@@ -77,6 +77,9 @@ runtime_test ManifestTest runtime/Manifest.cpp runtime/Json.cpp
 runtime_test EncodingTest runtime/Encoding.cpp
 # Phase 10.5: the URL parser, IDNA and NFC, against the vendored WPT data.
 runtime_test UrlTest runtime/Url.cpp runtime/Idna.cpp runtime/Ucd.cpp runtime/Encoding.cpp
+# Phase 10.6: random bytes (getrandom); the digests are Windows-only (CNG)
+# for now, and the test checks that they say so here.
+runtime_test CryptoTest runtime/Crypto.cpp
 
 # Phase 10.1: the web API script embedded in C++ matches its source.
 if (cd .. && python3 tools/gen-webapis.py --check); then

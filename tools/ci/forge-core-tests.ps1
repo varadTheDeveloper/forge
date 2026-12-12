@@ -48,6 +48,8 @@ $tests = @(
   @{ Name = "EncodingTest";       Src = "..\runtime\EncodingTest.cpp ..\runtime\Encoding.cpp $mem"; Inc = ".." },
   # Phase 10.5: reads tests\wpt\url\resources (it runs from forge-core\).
   @{ Name = "UrlTest";            Src = "..\runtime\UrlTest.cpp ..\runtime\Url.cpp ..\runtime\Idna.cpp ..\runtime\Ucd.cpp ..\runtime\Encoding.cpp $mem"; Inc = ".." },
+  # Phase 10.6: random bytes and the SHA digests through CNG.
+  @{ Name = "CryptoTest";         Src = "..\runtime\CryptoTest.cpp ..\runtime\Crypto.cpp"; Inc = ".."; Link = "bcrypt.lib" },
   @{ Name = "HostTest";           Src = "platform\HostTest.cpp platform\Unicode.cpp platform\Environment.cpp platform\Stdio.cpp platform\Win32Error.cpp $mem" }
 )
 
