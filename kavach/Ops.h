@@ -152,7 +152,12 @@ bool OpAllows(
     X(PerformanceGlobal, "performance", None)                    \
     X(Blob, "Blob", None)                                        \
     X(File, "File", None)                                        \
-    X(FormData, "FormData", None)
+    X(FormData, "FormData", None) \
+    X(ReadableStream, "ReadableStream", None) \
+    X(ReadableStreamDefaultReader, "ReadableStreamDefaultReader", None) \
+    X(ReadableStreamDefaultController, "ReadableStreamDefaultController", None) \
+    X(CountQueuingStrategy, "CountQueuingStrategy", None) \
+    X(ByteLengthQueuingStrategy, "ByteLengthQueuingStrategy", None)
 
 enum class Op : uint16_t
 {

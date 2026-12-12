@@ -95,6 +95,11 @@ const char* const kWebApiGlobalNames[] = {
     "Blob",
     "File",
     "FormData",
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
+    "ReadableStreamDefaultController",
+    "CountQueuingStrategy",
+    "ByteLengthQueuingStrategy",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);

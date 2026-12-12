@@ -130,3 +130,9 @@ const uploaded: FormDataEntryValue | null = parts.get("file");
 const uploadBytes: Promise<Uint8Array> = upload.bytes();
 // @ts-expect-error  only Blob and File values accept filename overrides
 parts.append("field", "text", "file.txt");
+
+async function readUpload(file: File): Promise<number> {
+  let count = 0;
+  for await (const chunk of file.stream()) count += chunk.byteLength;
+  return count;
+}

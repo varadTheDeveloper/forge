@@ -615,5 +615,17 @@ changes to that list. A package can wrap an application Blob as a File via
 private forwarding operations that copy the bytes across compartments.
 
 The runtime tests exercise all three interfaces, including a package
-round trip. Blob URLs, structured cloning, streams and multipart network
+round trip. Blob URLs, structured cloning, byte streams and multipart network
 serialization are separate work.
+
+## 13. Phase 10.8, default readable streams
+
+Default controllers buffer chunks in a private FIFO. A waiting read takes
+the next chunk directly. A stream schedules at most one active pull, with
+another pull requested when demand changes during that call. Closing drains
+the queue. Cancellation discards it. Reader release rejects pending reads
+and preserves any unread chunks for the next reader.
+
+Blob.stream() supplies independent chunks up to 64 KiB from private storage.
+It currently supports default readers only. BYOB requires byte controllers.
+The standalone readable-stream suite runs under both Node and Forge.

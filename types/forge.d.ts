@@ -867,6 +867,56 @@ declare global {
   type ForgeIntegerArray = Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array |
     Int32Array | Uint32Array | BigInt64Array | BigUint64Array;
 
+  interface QueuingStrategy<T = unknown> {
+    highWaterMark?: number;
+    size?: (chunk: T) => number;
+  }
+
+  class CountQueuingStrategy {
+    constructor(init: { highWaterMark: number });
+    readonly highWaterMark: number;
+    readonly size: () => number;
+  }
+
+  class ByteLengthQueuingStrategy {
+    constructor(init: { highWaterMark: number });
+    readonly highWaterMark: number;
+    readonly size: (chunk: { byteLength: number }) => number;
+  }
+
+  interface UnderlyingSource<T> {
+    start?(controller: ReadableStreamDefaultController<T>): void | PromiseLike<void>;
+    pull?(controller: ReadableStreamDefaultController<T>): void | PromiseLike<void>;
+    cancel?(reason?: unknown): void | PromiseLike<void>;
+  }
+
+  class ReadableStreamDefaultController<T = unknown> {
+    private constructor();
+    readonly desiredSize: number | null;
+    close(): void;
+    enqueue(chunk?: T): void;
+    error(reason?: unknown): void;
+  }
+
+  type ReadableStreamReadResult<T> = { done: false; value: T } | { done: true; value: undefined };
+
+  class ReadableStreamDefaultReader<T = unknown> {
+    constructor(stream: ReadableStream<T>);
+    readonly closed: Promise<void>;
+    read(): Promise<ReadableStreamReadResult<T>>;
+    releaseLock(): void;
+    cancel(reason?: unknown): Promise<void>;
+  }
+
+  class ReadableStream<T = unknown> {
+    constructor(source?: UnderlyingSource<T>, strategy?: QueuingStrategy<T>);
+    readonly locked: boolean;
+    cancel(reason?: unknown): Promise<void>;
+    getReader(): ReadableStreamDefaultReader<T>;
+    values(options?: { preventCancel?: boolean }): AsyncIterableIterator<T>;
+    [Symbol.asyncIterator](): AsyncIterableIterator<T>;
+  }
+
   type BlobPart = ForgeBufferSource | Blob | string;
   type EndingType = "transparent" | "native";
 
@@ -887,6 +937,7 @@ declare global {
     text(): Promise<string>;
     arrayBuffer(): Promise<ArrayBuffer>;
     bytes(): Promise<Uint8Array>;
+    stream(): ReadableStream<Uint8Array>;
   }
 
   interface FilePropertyBag extends BlobPropertyBag {

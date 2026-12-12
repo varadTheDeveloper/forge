@@ -96,6 +96,19 @@ test("UTF-8 replacement and byte order mark", async () => {
   equal(await blob.text(), "\ufffd\ufffd", "replacement");
 });
 
+test("streamed slices preserve boundaries and own their chunks", async () => {
+  const blob = new Blob([new Uint8Array(131075).fill(7)]).slice(1, -1);
+  let count = 0;
+  for await (const chunk of blob.stream()) {
+    equal(chunk.every(value => value === 7), true, "chunk data");
+    count += chunk.byteLength;
+    chunk.fill(0);
+  }
+  equal(count, blob.size, "stream length");
+  equal((await blob.bytes()).every(value => value === 7), true, "original data");
+  equal((await new Blob().stream().getReader().read()).done, true, "empty stream");
+});
+
 // Keep the event loop alive if a read never settles.
 const timeout = setTimeout(() => {
   throw new Error("BLOB FAIL timed out waiting for reads");
