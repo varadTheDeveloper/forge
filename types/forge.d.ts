@@ -917,6 +917,38 @@ declare global {
     [Symbol.asyncIterator](): AsyncIterableIterator<T>;
   }
 
+  interface UnderlyingSink<T> {
+    start?(controller: WritableStreamDefaultController): void | PromiseLike<void>;
+    write?(chunk: T, controller: WritableStreamDefaultController): void | PromiseLike<void>;
+    close?(): void | PromiseLike<void>;
+    abort?(reason?: unknown): void | PromiseLike<void>;
+  }
+
+  class WritableStreamDefaultController {
+    private constructor();
+    readonly signal: AbortSignal;
+    error(reason?: unknown): void;
+  }
+
+  class WritableStreamDefaultWriter<T = unknown> {
+    constructor(stream: WritableStream<T>);
+    readonly closed: Promise<void>;
+    readonly ready: Promise<void>;
+    readonly desiredSize: number | null;
+    write(chunk: T): Promise<void>;
+    close(): Promise<void>;
+    abort(reason?: unknown): Promise<void>;
+    releaseLock(): void;
+  }
+
+  class WritableStream<T = unknown> {
+    constructor(sink?: UnderlyingSink<T>, strategy?: QueuingStrategy<T>);
+    readonly locked: boolean;
+    getWriter(): WritableStreamDefaultWriter<T>;
+    close(): Promise<void>;
+    abort(reason?: unknown): Promise<void>;
+  }
+
   type BlobPart = ForgeBufferSource | Blob | string;
   type EndingType = "transparent" | "native";
 

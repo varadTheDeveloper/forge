@@ -136,3 +136,13 @@ async function readUpload(file: File): Promise<number> {
   for await (const chunk of file.stream()) count += chunk.byteLength;
   return count;
 }
+
+const byteSink = new WritableStream<Uint8Array>({
+  write(chunk, controller) {
+    if (chunk.byteLength === 0) controller.error(new Error("empty chunk"));
+  }
+}, new ByteLengthQueuingStrategy({ highWaterMark: 4096 }));
+const byteWriter = byteSink.getWriter();
+const nextWrite: Promise<void> = byteWriter.write(new Uint8Array(1));
+// @ts-expect-error  the writer accepts only bytes
+byteWriter.write("hello");

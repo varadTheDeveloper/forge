@@ -3220,6 +3220,414 @@
 
   defineInterface(AbortController, 'AbortController', undefined);
 
+  // Phase 10.8: writable streams. Capture AbortController after initialization.
+  // ------------------------------------------------------------------
+  // Phase 10.8: writable streams with default controllers.
+  // ------------------------------------------------------------------
+
+  const writableStates = new WeakMapCtor();
+  const defaultWriters = new WeakMapCtor();
+  const writableControllers = new WeakMapCtor();
+  const writableAbort = uncurryThis(AbortController.prototype.abort);
+  const writableSignal = uncurryThis(
+    ObjectGetOwnPropertyDescriptor(AbortController.prototype, 'signal').get);
+
+  function writableRejected(reason) {
+    return new PromiseCtor((resolve, reject) => reject(reason));
+  }
+
+  function rejectWriterPromise(writer, key, reason) {
+    if (writer[key].settled) {
+      writer[key] = streamPromise();
+    }
+    const request = writer[key];
+    request.settled = true;
+    request.reject(reason);
+    observeRejection(request.promise);
+  }
+
+  function resolveWriterPromise(request) {
+    request.settled = true;
+    request.resolve(undefined);
+  }
+
+  function updateWritableReady(state) {
+    const writer = state.writer;
+    if (writer === undefined || state.status !== 'writable') {
+      return;
+    }
+    if (state.closing !== undefined || state.mark > state.total) {
+      if (!writer.ready.settled) {
+        resolveWriterPromise(writer.ready);
+      }
+    } else if (writer.ready.settled) {
+      writer.ready = streamPromise();
+    }
+  }
+
+  function clearWritableAlgorithms(state) {
+    state.sink = state.write = state.close = state.abort = state.size = undefined;
+  }
+
+  function errorWritable(state, reason) {
+    if (state.status !== 'writable') {
+      return;
+    }
+    state.status = 'erroring';
+    state.reason = reason;
+    if (state.writer !== undefined) {
+      rejectWriterPromise(state.writer, 'ready', reason);
+    }
+    advanceWritable(state);
+  }
+
+  async function finishWritableError(state) {
+    state.status = 'errored';
+    while (state.queue.length) {
+      queueTake(state.queue).reject(state.reason);
+    }
+    state.total = 0;
+    const { abort, sink, abortRequest } = state;
+    state.abortRequest = undefined;
+    clearWritableAlgorithms(state);
+
+    if (abortRequest !== undefined) {
+      if (abortRequest.alreadyErroring) {
+        abortRequest.reject(state.reason);
+      } else {
+        try {
+          if (abort !== undefined) {
+            await ReflectApply(abort, sink, [abortRequest.reason]);
+          }
+          abortRequest.resolve(undefined);
+        } catch (error) {
+          abortRequest.reject(error);
+        }
+      }
+    }
+
+    if (state.closing !== undefined) {
+      state.closing.reject(state.reason);
+      state.closing = undefined;
+    }
+    if (state.writer !== undefined) {
+      rejectWriterPromise(state.writer, 'closed', state.reason);
+    }
+  }
+
+  // Keep the active write in the queue until its sink promise settles.
+  // The busy flag also prevents reentrant sink callbacks from advancing it.
+  async function advanceWritable(state) {
+    if (!state.started || state.busy) {
+      return;
+    }
+    state.busy = true;
+    while (state.status === 'writable' && state.queue.length) {
+      const item = state.queue[state.queue.first];
+      try {
+        await (state.write === undefined ? undefined :
+          ReflectApply(state.write, state.sink, [item.chunk, state.controller]));
+      } catch (error) {
+        queueTake(state.queue);
+        item.reject(error);
+        errorWritable(state, error);
+        break;
+      }
+      queueTake(state.queue);
+      state.total = state.queue.length ? streamMax(0, state.total - item.size) : 0;
+      item.resolve(undefined);
+      updateWritableReady(state);
+    }
+
+    if (state.status === 'writable' && state.closing !== undefined) {
+      const request = state.closing;
+      const { close, sink } = state;
+      clearWritableAlgorithms(state);
+      try {
+        await (close === undefined ? undefined : ReflectApply(close, sink, []));
+        request.resolve(undefined);
+        state.closing = undefined;
+        state.status = 'closed';
+        state.reason = undefined;
+        if (state.abortRequest !== undefined) {
+          state.abortRequest.resolve(undefined);
+          state.abortRequest = undefined;
+        }
+        if (state.writer !== undefined) {
+          resolveWriterPromise(state.writer.closed);
+        }
+      } catch (error) {
+        request.reject(error);
+        state.closing = undefined;
+        if (state.abortRequest !== undefined) {
+          state.abortRequest.reject(error);
+          state.abortRequest = undefined;
+        }
+        errorWritable(state, error);
+      }
+    }
+
+    if (state.status === 'erroring') {
+      await finishWritableError(state);
+    }
+    state.busy = false;
+  }
+
+  async function startWritable(state, result) {
+    try {
+      await result;
+    } catch (error) {
+      errorWritable(state, error);
+    }
+    state.started = true;
+    advanceWritable(state);
+  }
+
+  function abortWritable(state, reason) {
+    if (state.status === 'closed' || state.status === 'errored') {
+      return new PromiseCtor(resolve => resolve(undefined));
+    }
+    writableAbort(state.abortController, reason);
+    // Dispatching the abort event can synchronously change the stream.
+    if (state.status === 'closed' || state.status === 'errored') {
+      return new PromiseCtor(resolve => resolve(undefined));
+    }
+    if (state.abortRequest !== undefined) {
+      return state.abortRequest.promise;
+    }
+    const request = streamPromise();
+    request.alreadyErroring = state.status === 'erroring';
+    request.reason = request.alreadyErroring ? undefined : reason;
+    state.abortRequest = request;
+    if (!request.alreadyErroring) {
+      errorWritable(state, reason);
+    }
+    return request.promise;
+  }
+
+  function closeWritable(state) {
+    if (state.closing !== undefined || state.status === 'closed' ||
+        state.status === 'errored') {
+      return writableRejected(typeError('The stream cannot be closed.'));
+    }
+    const request = streamPromise();
+    state.closing = request;
+    updateWritableReady(state);
+    advanceWritable(state);
+    return request.promise;
+  }
+
+  function writeChunk(writer, chunk) {
+    const state = writer.stream;
+    let size = 1;
+    try {
+      if (state.size !== undefined) {
+        size = +ReflectApply(state.size, undefined, [chunk]);
+      }
+    } catch (error) {
+      errorWritable(state, error);
+    }
+    // A size callback can release the writer or change the stream state.
+    if (writer.stream !== state) {
+      return writableRejected(typeError('The writer has been released.'));
+    }
+    if (state.status === 'errored') {
+      return writableRejected(state.reason);
+    }
+    if (state.closing !== undefined || state.status === 'closed') {
+      return writableRejected(typeError('The stream cannot accept chunks.'));
+    }
+    if (state.status === 'erroring') {
+      return writableRejected(state.reason);
+    }
+    const request = streamPromise();
+    if (!streamIsFinite(size) || size < 0) {
+      const error = rangeError('Invalid chunk size.');
+      request.reject(error);
+      errorWritable(state, error);
+      return request.promise;
+    }
+    request.chunk = chunk;
+    request.size = size;
+    queuePut(state.queue, request);
+    state.total += size;
+    updateWritableReady(state);
+    advanceWritable(state);
+    return request.promise;
+  }
+
+  class WritableStreamDefaultController {
+    constructor() {
+      throw typeError('Illegal constructor.');
+    }
+
+    get signal() {
+      const state = WeakMapGet(writableControllers, this);
+      if (state === undefined) {
+        return notBranded('WritableStreamDefaultController', 'signal', this, arguments);
+      }
+      return writableSignal(state.abortController);
+    }
+
+    error(reason = undefined) {
+      const state = WeakMapGet(writableControllers, this);
+      if (state === undefined) {
+        return notBranded('WritableStreamDefaultController', 'error', this, arguments);
+      }
+      if (state.status === 'writable') {
+        clearWritableAlgorithms(state);
+        errorWritable(state, reason);
+      }
+    }
+  }
+
+  defineInterface(WritableStreamDefaultController, 'WritableStreamDefaultController', undefined);
+
+  class WritableStreamDefaultWriter {
+    constructor(stream) {
+      const state = WeakMapGet(writableStates, stream);
+      if (state === undefined || state.writer !== undefined) {
+        throw typeError('Expected an unlocked writable stream.');
+      }
+      const self = platformObject(new.target, WritableStreamDefaultWriter.prototype);
+      const writer = {
+        __proto__: null, stream: state, ready: streamPromise(), closed: streamPromise(),
+      };
+      WeakMapSet(defaultWriters, self, writer);
+      state.writer = writer;
+      if (state.status === 'closed') {
+        resolveWriterPromise(writer.ready);
+        resolveWriterPromise(writer.closed);
+      } else if (state.status === 'writable') {
+        updateWritableReady(state);
+      } else {
+        rejectWriterPromise(writer, 'ready', state.reason);
+        if (state.status === 'errored') {
+          rejectWriterPromise(writer, 'closed', state.reason);
+        }
+      }
+      return self;
+    }
+
+    get closed() {
+      const writer = WeakMapGet(defaultWriters, this);
+      return writer === undefined
+        ? writableRejected(typeError('Invalid writer.')) : writer.closed.promise;
+    }
+
+    get ready() {
+      const writer = WeakMapGet(defaultWriters, this);
+      return writer === undefined
+        ? writableRejected(typeError('Invalid writer.')) : writer.ready.promise;
+    }
+
+    get desiredSize() {
+      const writer = WeakMapGet(defaultWriters, this);
+      if (writer === undefined) {
+        return notBranded('WritableStreamDefaultWriter', 'desiredSize', this, arguments);
+      }
+      const state = writer.stream;
+      if (state === undefined) {
+        throw typeError('The writer has been released.');
+      }
+      return state.status === 'writable' ? state.mark - state.total :
+        state.status === 'closed' ? 0 : null;
+    }
+
+    abort(reason = undefined) {
+      const writer = WeakMapGet(defaultWriters, this);
+      return writer === undefined || writer.stream === undefined
+        ? writableRejected(typeError('Expected an active writer.'))
+        : abortWritable(writer.stream, reason);
+    }
+
+    close() {
+      const writer = WeakMapGet(defaultWriters, this);
+      return writer === undefined || writer.stream === undefined
+        ? writableRejected(typeError('Expected an active writer.'))
+        : closeWritable(writer.stream);
+    }
+
+    write(chunk = undefined) {
+      const writer = WeakMapGet(defaultWriters, this);
+      return writer === undefined || writer.stream === undefined
+        ? writableRejected(typeError('Expected an active writer.'))
+        : writeChunk(writer, chunk);
+    }
+
+    releaseLock() {
+      const writer = WeakMapGet(defaultWriters, this);
+      if (writer === undefined) {
+        return notBranded('WritableStreamDefaultWriter', 'releaseLock', this, arguments);
+      }
+      if (writer.stream !== undefined) {
+        const error = typeError('The writer has been released.');
+        rejectWriterPromise(writer, 'ready', error);
+        rejectWriterPromise(writer, 'closed', error);
+        writer.stream.writer = writer.stream = undefined;
+      }
+    }
+  }
+
+  defineInterface(WritableStreamDefaultWriter, 'WritableStreamDefaultWriter', undefined);
+
+  class WritableStream {
+    constructor(underlyingSink = undefined, strategy = undefined) {
+      const sink = toDictionary(underlyingSink, 'WritableStream') ?? ObjectCreate(null);
+      const abort = streamCallback(sink.abort, 'abort');
+      const close = streamCallback(sink.close, 'close');
+      const start = streamCallback(sink.start, 'start');
+      const type = sink.type;
+      const write = streamCallback(sink.write, 'write');
+      if (type !== undefined) {
+        throw rangeError('Only default writable streams are supported.');
+      }
+      const { highWaterMark, size } = streamStrategy(strategy, 1);
+      const self = platformObject(new.target, WritableStream.prototype);
+      const controller = platformObject(undefined, WritableStreamDefaultController.prototype);
+      const state = {
+        __proto__: null, sink, controller, abort, close, write, size, mark: highWaterMark,
+        abortController: new AbortController(), queue: streamQueue(), total: 0,
+        status: 'writable', started: false, busy: false, writer: undefined,
+        closing: undefined, abortRequest: undefined, reason: undefined,
+      };
+      WeakMapSet(writableStates, self, state);
+      WeakMapSet(writableControllers, controller, state);
+      startWritable(state, start === undefined ? undefined : ReflectApply(start, sink, [controller]));
+      return self;
+    }
+
+    get locked() {
+      const state = WeakMapGet(writableStates, this);
+      return state === undefined
+        ? notBranded('WritableStream', 'locked', this, arguments) : state.writer !== undefined;
+    }
+
+    abort(reason = undefined) {
+      const state = WeakMapGet(writableStates, this);
+      return state === undefined || state.writer !== undefined
+        ? writableRejected(typeError('Expected an unlocked writable stream.'))
+        : abortWritable(state, reason);
+    }
+
+    close() {
+      const state = WeakMapGet(writableStates, this);
+      return state === undefined || state.writer !== undefined
+        ? writableRejected(typeError('Expected an unlocked writable stream.'))
+        : closeWritable(state);
+    }
+
+    getWriter() {
+      if (WeakMapGet(writableStates, this) === undefined) {
+        return notBranded('WritableStream', 'getWriter', this, arguments);
+      }
+      return new WritableStreamDefaultWriter(this);
+    }
+  }
+
+  defineInterface(WritableStream, 'WritableStream', undefined);
+
+
   // ------------------------------------------------------------------
   // structuredClone, MessageEvent, MessageChannel, MessagePort (HTML
   // Standard), Phase 10.4

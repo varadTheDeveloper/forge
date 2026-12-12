@@ -100,6 +100,9 @@ const char* const kWebApiGlobalNames[] = {
     "ReadableStreamDefaultController",
     "CountQueuingStrategy",
     "ByteLengthQueuingStrategy",
+    "WritableStream",
+    "WritableStreamDefaultController",
+    "WritableStreamDefaultWriter",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);
