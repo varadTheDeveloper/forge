@@ -1983,6 +1983,27 @@
       }
     }
 
+    // These records never change after construction. Sharing them avoids a
+    // byte copy and does not retain user properties on the original object.
+    internals.serializeBlob = (value) => {
+      const blob = WeakMapGet(blobs, value);
+      if (blob === undefined) return -1;
+      if (writingBlobs === undefined) writingBlobs = newList();
+      const index = writingBlobs.length;
+      listAppend(writingBlobs, { __proto__: null, blob, file: WeakMapGet(files, value) });
+      return index;
+    };
+
+    internals.deserializeBlob = (index) => {
+      const entry = readingBlobs?.[index];
+      if (entry === undefined) return null;
+      const proto = entry.file === undefined ? Blob.prototype : File.prototype;
+      const value = createPlatformObject(proto, kPlatformObject);
+      WeakMapSet(blobs, value, entry.blob);
+      if (entry.file !== undefined) WeakMapSet(files, value, entry.file);
+      return value;
+    };
+
     defineInterface(File, 'File', undefined);
 
     // ------------------------------------------------------------------
@@ -4880,15 +4901,22 @@
   let adoptingPorts = newList();
   let adoptedPorts = newList();
 
-  // StructuredSerializeWithTransfer: { handle, ports }.
+  // Preserve outer state when a getter starts another serialization.
+  let writingBlobs;
+  let readingBlobs;
+
+  // StructuredSerializeWithTransfer: { handle, ports, blobs }.
   function serializeMessage(value, transfer, where) {
+    const savedBlobs = writingBlobs;
+    writingBlobs = undefined;
     const saved = transferringPorts;
     transferringPorts = newList();
 
     try {
       const handle = nativeSerialize(value, transfer, where);
-      return { __proto__: null, handle, ports: transferringPorts };
+      return { __proto__: null, handle, ports: transferringPorts, blobs: writingBlobs };
     } finally {
+      writingBlobs = savedBlobs;
       transferringPorts = saved;
     }
   }
@@ -4896,6 +4924,8 @@
   // StructuredDeserializeWithTransfer: the value, and the new MessagePorts
   // (in transfer order) in `out.ports`.
   function deserializeMessage(message, where, out) {
+    const savedBlobs = readingBlobs;
+    readingBlobs = message.blobs;
     const savedAdopting = adoptingPorts;
     const savedAdopted = adoptedPorts;
     adoptingPorts = message.ports;
@@ -4906,6 +4936,7 @@
       out.ports = adoptedPorts;
       return value;
     } finally {
+      readingBlobs = savedBlobs;
       adoptingPorts = savedAdopting;
       adoptedPorts = savedAdopted;
     }

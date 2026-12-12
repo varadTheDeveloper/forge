@@ -632,8 +632,10 @@ changes to that list. A package can wrap an application Blob as a File via
 private forwarding operations that copy the bytes across compartments.
 
 The runtime tests exercise all three interfaces, including a package
-round trip. Blob URLs, structured cloning, byte streams and multipart network
-serialization are separate work.
+round trip. Structured cloning records an index into a message-local list
+of immutable Blob data and File metadata. Deserialization creates fresh
+objects while the engine preserves repeated references. Multipart network
+serialization remains pending.
 
 ## 13. Phase 10.8, default readable streams
 
