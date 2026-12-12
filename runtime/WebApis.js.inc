@@ -1618,6 +1618,7 @@ R"FORGEJS(          },
   // ------------------------------------------------------------------
 
   // Object URLs retain a Blob until revocation or realm teardown.
+  let bodyBlobFromBytes;
   let serializeBlob;
   let deserializeBlob;
   const blobs = new WeakMapCtor();
@@ -1792,10 +1793,10 @@ R"FORGEJS(          },
 
       const rawType = dictionary === undefined ? undefined : dictionary.type;
       const type = rawType === undefined ? '' : normalizeBlobType(rawType);
-      let lastModified;
-
 )FORGEJS",
-R"FORGEJS(      // Dictionary members inherited from BlobPropertyBag are converted
+R"FORGEJS(      let lastModified;
+
+      // Dictionary members inherited from BlobPropertyBag are converted
       // before FilePropertyBag's own members.
       if (isFile) {
         const value = dictionary === undefined ? undefined : dictionary.lastModified;
@@ -2016,10 +2017,22 @@ R"FORGEJS(      // Dictionary members inherited from BlobPropertyBag are convert
       return value;
     };
 
+    // The body reader owns these bytes. Blob data stays private even if a
+    // caller replaces Array.prototype[Symbol.iterator] or public constructors.
+    bodyBlobFromBytes = (bytes, type, name = undefined) => {
+      const proto = name === undefined ? Blob.prototype : File.prototype;
+      const value = createBlob(undefined, proto, bytes, normalizeBlobType(type));
+      if (name !== undefined) {
+        WeakMapSet(files, value, { __proto__: null, name, lastModified: DateNow() });
+      }
+      return value;
+    };
+
     defineInterface(File, 'File', undefined);
 
     // ------------------------------------------------------------------
-    // FormData (XMLHttpRequest Standard)
+)FORGEJS",
+R"FORGEJS(    // FormData (XMLHttpRequest Standard)
     // ------------------------------------------------------------------
 
     // FormData -> live list of { name, value }, where value is a USVString
@@ -2034,8 +2047,7 @@ R"FORGEJS(      // Dictionary members inherited from BlobPropertyBag are convert
     const kFormDataEntries = 2;
 
     // Recognize Blob and File objects from another compartment without
-)FORGEJS",
-R"FORGEJS(    // reading public properties. Only a fresh metadata record crosses the
+    // reading public properties. Only a fresh metadata record crosses the
     // boundary. Blob.copyBytes supplies an independent snapshot if needed.
     members['Blob.formDataMetadata'] = function () {
       const blob = WeakMapGet(blobs, this);
@@ -2297,7 +2309,8 @@ R"FORGEJS(    // reading public properties. Only a fresh metadata record crosses
           const entry = list[i];
 
           if (entry.name === key) {
-            // Define an own data property directly. Assignment or push
+)FORGEJS",
+R"FORGEJS(            // Define an own data property directly. Assignment or push
             // could invoke an indexed setter on Array.prototype.
             ObjectDefineProperty(values, values.length, {
               __proto__: null,
@@ -2316,8 +2329,7 @@ R"FORGEJS(    // reading public properties. Only a fresh metadata record crosses
         const list = WeakMapGet(formDataRecords, this);
 
         if (list === undefined) {
-)FORGEJS",
-R"FORGEJS(          return notBranded('FormData', 'has', this, arguments);
+          return notBranded('FormData', 'has', this, arguments);
         }
 
         requireArguments(arguments.length, 1, 'FormData.has');
@@ -2546,7 +2558,8 @@ R"FORGEJS(          return notBranded('FormData', 'has', this, arguments);
       return rows;
     }
 
-    const headersIteratorPrototype = ObjectCreate(IteratorPrototype);
+)FORGEJS",
+R"FORGEJS(    const headersIteratorPrototype = ObjectCreate(IteratorPrototype);
     ObjectDefineProperty(headersIteratorPrototype, "next", {
       __proto__: null,
       configurable: true,
@@ -2558,8 +2571,7 @@ R"FORGEJS(          return notBranded('FormData', 'has', this, arguments);
             return notBranded('Headers Iterator', 'next', this, arguments);
           // Web IDL pair iterators recheck the live list even after done.
           const rows = sortedHeaders(cursor.state);
-)FORGEJS",
-R"FORGEJS(          if (cursor.index < rows.length) {
+          if (cursor.index < rows.length) {
             const row = rows[cursor.index++];
             const value = cursor.kind === 0 ? row[0] :
               cursor.kind === 1 ? row[1] : [row[0], row[1]];
@@ -2764,7 +2776,8 @@ R"FORGEJS(          if (cursor.index < rows.length) {
             start = i + 1;
           }
         }
-        return start === 0 ? text : result + StringPrototypeSlice(text, start);
+)FORGEJS",
+R"FORGEJS(        return start === 0 ? text : result + StringPrototypeSlice(text, start);
       }
 
       function append(bytes) {
@@ -2782,8 +2795,7 @@ R"FORGEJS(          if (cursor.index < rows.length) {
           normalize(entry.name, true, false) + "\"";
 
         if (typeof value === "string") {
-)FORGEJS",
-R"FORGEJS(          append(utf8Encode(header + "\r\n\r\n"));
+          append(utf8Encode(header + "\r\n\r\n"));
           append(utf8Encode(normalize(value, false, false)));
         } else {
           const file = WeakMapGet(files, value);
@@ -2932,6 +2944,194 @@ R"FORGEJS(          append(utf8Encode(header + "\r\n\r\n"));
       return StringPrototypeToLowerCase(StringPrototypeSlice(type, start, end));
     }
 
+    function decodeMultipart(bytes, contentType) {
+      const length = typedLength(bytes);
+      const offset = typedOffset(bytes);
+      const buffer = typedArrayBuffer(bytes);
+      const form = new BodyFormData();
+
+      function invalid() {
+        throw typeError("Invalid multipart/form-data");
+      }
+
+      function view(start, end) {
+        return new Uint8ArrayCtor(buffer, offset + start, end - start);
+      }
+
+      function decode(start, end) {
+        return decodeStreamChunk(
+          new TextDecoder("utf-8", { __proto__: null, ignoreBOM: true }),
+          view(start, end)
+        );
+      }
+
+      function whitespace(c) {
+        return c === 32 || c === 9;
+      }
+
+      function unescapeName(text) {
+        let result = "";
+        let start = 0;
+        for (let i = 0; i + 2 < text.length; ++i) {
+          if (StringCharCodeAt(text, i) !== 37) continue;
+          const code = StringPrototypeToLowerCase(StringPrototypeSlice(text, i + 1, i + 3));
+          if (code !== "0d" && code !== "0a" && code !== "22") continue;
+          result += StringPrototypeSlice(text, start, i);
+          result += code === "0d" ? "\r" : code === "0a" ? "\n" : '"';
+          i += 2;
+          start = i + 1;
+        }
+        return result + StringPrototypeSlice(text, start);
+      }
+
+      function parameters(text, expected) {
+        const result = { __proto__: null };
+        const size = text.length;
+        let i = 0;
+        function skip() {
+          while (i < size && whitespace(StringCharCodeAt(text, i))) ++i;
+        }
+        skip();
+        const first = i;
+        while (i < size && StringCharCodeAt(text, i) !== 59 &&
+           !whitespace(StringCharCodeAt(text, i))) ++i;
+        if (StringPrototypeToLowerCase(StringPrototypeSlice(text, first, i)) !== expected)
+          invalid();
+        skip();
+        while (i < size) {
+          if (StringCharCodeAt(text, i++) !== 59) invalid();
+          skip();
+          if (i === size) break;
+          const keyStart = i;
+          while (i < size && tokenCharacter(StringCharCodeAt(text, i))) ++i;
+          if (i === keyStart) invalid();
+          const key = StringPrototypeToLowerCase(StringPrototypeSlice(text, keyStart, i));
+          skip();
+          if (i === size || StringCharCodeAt(text, i++) !== 61) invalid();
+          skip();
+          let value = "";
+          if (i < size && StringCharCodeAt(text, i) === 34) {
+)FORGEJS",
+R"FORGEJS(            let start = ++i;
+            for (;;) {
+              if (i === size) invalid();
+              const c = StringCharCodeAt(text, i++);
+              if (c === 34) {
+                value += StringPrototypeSlice(text, start, i - 1);
+                break;
+              }
+              if (c === 92) {
+                if (i === size) invalid();
+                value += StringPrototypeSlice(text, start, i - 1);
+                const escaped = StringCharCodeAt(text, i);
+                if ((escaped < 32 && escaped !== 9) || escaped === 127) invalid();
+                value += StringPrototypeSlice(text, i, i + 1);
+                start = ++i;
+              } else if ((c < 32 && c !== 9) || c === 127) {
+                invalid();
+              }
+            }
+          } else {
+            const start = i;
+            while (i < size && tokenCharacter(StringCharCodeAt(text, i))) ++i;
+            if (i === start) invalid();
+            value = StringPrototypeSlice(text, start, i);
+          }
+          if (result[key] !== undefined) invalid();
+          result[key] = value;
+          skip();
+        }
+        return result;
+      }
+
+      const boundary = parameters(contentType, "multipart/form-data").boundary;
+      if (boundary === undefined || boundary.length === 0 || boundary.length > 70 ||
+        StringCharCodeAt(boundary, boundary.length - 1) === 32) invalid();
+      const marker = newList();
+      listAppend(marker, 45);
+      listAppend(marker, 45);
+      for (let i = 0; i < boundary.length; ++i) {
+        const c = StringCharCodeAt(boundary, i);
+        if (!(c >= 48 && c <= 57) && !(c >= 65 && c <= 90) &&
+          !(c >= 97 && c <= 122) &&
+          bodyIndexOf("'()+_,-./:=? ", StringPrototypeSlice(boundary, i, i + 1), 0) < 0)
+          invalid();
+        listAppend(marker, c);
+      }
+
+      // Accept only complete delimiter lines. A matching prefix inside
+      // a file is data. Boundary comparisons are bounded by 70 characters.
+      function delimiter(start, initial) {
+        const limit = length - marker.length;
+        for (let i = start; i <= limit; ++i) {
+          if (bytes[i] !== 45 || bytes[i + 1] !== 45) continue;
+          if (!(initial && i === 0) &&
+            (i < start + 2 || bytes[i - 2] !== 13 || bytes[i - 1] !== 10)) continue;
+          let j = 2;
+          while (j < marker.length && bytes[i + j] === marker[j]) ++j;
+          if (j !== marker.length) continue;
+          let next = i + j;
+          const closing = next + 1 < length && bytes[next] === 45 && bytes[next + 1] === 45;
+          if (closing) next += 2;
+          while (next < length && whitespace(bytes[next])) ++next;
+          if (next + 1 < length && bytes[next] === 13 && bytes[next + 1] === 10)
+            next += 2;
+          else if (!closing || next !== length)
+            continue;
+          return { __proto__: null, end: i === 0 ? 0 : i - 2, next, closing };
+        }
+        invalid();
+      }
+
+      let part = delimiter(0, true);
+      while (!part.closing) {
+        let pos = part.next;
+        let disposition;
+        let mime;
+        for (;;) {
+          if (pos + 1 >= length) invalid();
+          if (bytes[pos] === 13 && bytes[pos + 1] === 10) {
+            pos += 2;
+            break;
+          }
+          const start = pos;
+          while (pos < length && tokenCharacter(bytes[pos])) ++pos;
+          if (pos === start || pos === length || bytes[pos] !== 58) invalid();
+          const key = StringPrototypeToLowerCase(decode(start, pos));
+          ++pos;
+          while (pos < length && whitespace(bytes[pos])) ++pos;
+          const valueStart = pos;
+          while (pos < length && bytes[pos] !== 13) {
+            const c = bytes[pos++];
+            if ((c < 32 && c !== 9) || c === 127) invalid();
+          }
+          if (pos + 1 >= length || bytes[pos + 1] !== 10) invalid();
+          let end = pos;
+          while (end > valueStart && whitespace(bytes[end - 1])) --end;
+          if (key === "content-disposition") {
+            if (disposition !== undefined) invalid();
+            disposition = parameters(decode(valueStart, end), "form-data");
+          } else if (key === "content-type") {
+            if (mime !== undefined || end === valueStart) invalid();
+            mime = decode(valueStart, end);
+          }
+          pos += 2;
+        }
+        if (disposition === undefined || disposition.name === undefined) invalid();
+        const name = unescapeName(disposition.name);
+        part = delimiter(pos, false);
+        if (disposition.filename !== undefined) {
+          const filename = unescapeName(disposition.filename);
+          const file = bodyBlobFromBytes(view(pos, part.end),
+            mime === undefined ? "application/octet-stream" : mime, filename);
+          bodyFormAppend(form, name, file);
+        } else {
+          bodyFormAppend(form, name, decode(pos, part.end));
+        }
+      }
+      return form;
+    }
+
     async function consumeBody(state, kind) {
       const bytes = await bodyReadBytes(state.stream);
       if (kind === "arrayBuffer") return typedArrayBuffer(bytes);
@@ -2939,9 +3139,12 @@ R"FORGEJS(          append(utf8Encode(header + "\r\n\r\n"));
 
       if (kind === "blob" || kind === "formData") {
         const type = bodyHeaderGet(state.headers, "content-type") || "";
-        if (kind === "blob") return new BodyBlob([bytes], { __proto__: null, type });
-        if (bodyMimeEssence(type) !== "application/x-www-form-urlencoded")
-          throw typeError("Only URL-encoded form data is supported");
+        if (kind === "blob") return bodyBlobFromBytes(bytes, type);
+        const essence = bodyMimeEssence(type);
+        if (essence === "multipart/form-data") return decodeMultipart(bytes, type);
+        if (essence !== "application/x-www-form-urlencoded") {
+          throw typeError("Unsupported form data content type.");
+        }
 
         // Preserve the BOM and prevent URLSearchParams stripping a leading '?'.
         const decoder = new TextDecoder("utf-8", { __proto__: null, ignoreBOM: true });

@@ -634,8 +634,10 @@ private forwarding operations that copy the bytes across compartments.
 The runtime tests exercise all three interfaces, including a package
 round trip. Structured cloning records an index into a message-local list
 of immutable Blob data and File metadata. Deserialization creates fresh
-objects while the engine preserves repeated references. Multipart network
-serialization remains pending.
+objects while the engine preserves repeated references. Request and Response encode FormData as a multipart byte stream.
+The encoder snapshots the fields and reads file slices in chunks of at
+most 64 KiB. Form decoding buffers the body before parsing the parts.
+The in-memory interfaces perform no network I/O.
 
 ## 13. Phase 10.8, default readable streams
 

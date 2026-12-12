@@ -460,6 +460,8 @@ $cases = @(
      Has = @("request done:", " 0 failed"); Not = @("REQUEST FAIL", "Uncaught") },
   @{ Name = "multipart (11)"; File = "web-multipart.js"; Exit = 0; MaxSeconds = 30;
      Has = @("multipart done:", " 0 failed"); Not = @("MULTIPART FAIL", "Uncaught") },
+  @{ Name = "multipart-read (11)"; File = "web-multipart-read.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("multipart-read done:", " 0 failed"); Not = @("MULTIPART-READ FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

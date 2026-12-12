@@ -1298,8 +1298,7 @@ for (const family of Object.keys(strippingFamilies)) {
 }
 
 // ---------------------------------------------------------------------
-// url/urlencoded-parser.any.js (the URLSearchParams cases; the
-// request.formData() and response.formData() cases need fetch)
+// url/urlencoded-parser.any.js (URLSearchParams and both Fetch bodies)
 // ---------------------------------------------------------------------
 
 const formCases = [
@@ -1339,6 +1338,39 @@ const formCases = [
   ["b=%2%2af%2a", [["b", "%2*f*"]]],
   ["b=%%2a", [["b", "%*"]]],
 ];
+
+test("URLSearchParams constructor, FormData.", () => {
+  const fields = new FormData();
+  fields.append("a", "b");
+  fields.append("c", "d");
+  const params = new URLSearchParams(fields);
+  assert_equals(params.get("a"), "b");
+  assert_equals(params.get("c"), "d");
+  assert_false(params.has("d"));
+});
+
+async function testFormBodies(name, create) {
+  checks++;
+  try {
+    for (const [input, expected] of formCases) {
+      const fields = await create(input).formData();
+      let index = 0;
+      for (const pair of fields) {
+        assert_array_equals(pair, expected[index++], input);
+      }
+      assert_equals(index, expected.length, input);
+    }
+  } catch (error) {
+    fail(name, error);
+  }
+}
+
+await testFormBodies("request.formData() with input: (every case)", body =>
+  new Request("about:blank", { method: "LADIDA", body,
+    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=windows-1252" } }));
+await testFormBodies("response.formData() with input: (every case)", body =>
+  new Response(body, {
+    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=shift_jis" } }));
 
 test("URLSearchParams constructed with: (every case)", () => {
   for (const [input, output] of formCases) {

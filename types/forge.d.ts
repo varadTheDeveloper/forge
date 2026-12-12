@@ -752,7 +752,7 @@ declare global {
 
   /** application/x-www-form-urlencoded name-value pairs (Phase 10.5). */
   class URLSearchParams {
-    constructor(init?: Iterable<readonly [string, string] | readonly string[]> | Record<string, string> | string | URLSearchParams);
+    constructor(init?: Iterable<readonly [string, string] | readonly string[]> | Record<string, string> | string | URLSearchParams | FormData);
     readonly size: number;
     append(name: string, value: string): void;
     delete(name: string, value?: string): void;
@@ -1186,7 +1186,7 @@ declare global {
     statusText?: string;
   }
 
-  /** In-memory response. formData() currently accepts URL-encoded bodies. */
+  /** In-memory response. formData() accepts URL-encoded and multipart bodies. */
   class Response {
     constructor(body?: BodyInit | null, init?: ResponseInit);
     static error(): Response;

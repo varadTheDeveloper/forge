@@ -1029,12 +1029,8 @@
       },
       "subtests": {
         "URLSearchParams constructed with: (every case)": "URLSearchParams constructed with: (every case)",
-        "request.formData() with input: (every case)": {
-          "not_applicable": "Needs fetch (Request), which is not in Forge yet."
-        },
-        "response.formData() with input: (every case)": {
-          "not_applicable": "Needs fetch (Response), which is not in Forge yet."
-        }
+        "request.formData() with input: (every case)": "request.formData() with input: (every case)",
+        "response.formData() with input: (every case)": "response.formData() with input: (every case)"
       }
     },
     "url/urlsearchparams-append.any.js": {
@@ -1167,9 +1163,7 @@
         "URLSearchParams constructor, {} as argument": "URLSearchParams constructor, {} as argument",
         "URLSearchParams constructor, string.": "URLSearchParams constructor, string.",
         "URLSearchParams constructor, object.": "URLSearchParams constructor, object.",
-        "URLSearchParams constructor, FormData.": {
-          "not_applicable": "Needs FormData, which is not in Forge yet."
-        },
+        "URLSearchParams constructor, FormData.": "URLSearchParams constructor, FormData.",
         "Parse +": "Parse +",
         "Parse encoded +": "Parse encoded +",
         "Parse %2B": "Parse %2B",
