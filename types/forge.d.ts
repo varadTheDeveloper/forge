@@ -674,6 +674,8 @@ declare global {
    */
   class URL {
     constructor(url: string, base?: string | URL);
+    static createObjectURL(blob: Blob): string;
+    static revokeObjectURL(url: string): void;
     static parse(url: string, base?: string | URL): URL | null;
     static canParse(url: string, base?: string | URL): boolean;
     href: string;

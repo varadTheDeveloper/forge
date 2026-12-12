@@ -449,9 +449,10 @@ over the list; their prototype is a hidden intrinsic
 
 **Documented deviations (WinterTC.md):** IDNA uses the engine's Unicode
 version (7 cases of the pinned WPT IDNA data come from a newer Unicode);
-long Punycode labels are refused; `URL.createObjectURL()` and
-`revokeObjectURL()` wait for `Blob` (10.7), and until then a `blob:` URL's
-origin always comes from the URL in its path.
+long Punycode labels are refused. `URL.createObjectURL()` registers a
+Blob or File in a realm-local store under a new `blob:null/` URL.
+`URL.revokeObjectURL()` releases that reference. The store is discarded
+when the realm closes. Fetch integration is pending.
 
 **Proof.** `runtime/UrlTest.cpp` (both CI test jobs) runs every case of the
 vendored WPT data against the C++ parser, setters and getters directly

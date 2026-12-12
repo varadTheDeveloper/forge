@@ -1602,6 +1602,10 @@
   // Blob and File (File API)
   // ------------------------------------------------------------------
 
+  // Object URLs retain a Blob until revocation or realm teardown.
+  const blobs = new WeakMapCtor();
+  const blobUrls = new MapCtor();
+
   {
     const StringPrototypeCharCodeAt = uncurryThis(String.prototype.charCodeAt);
     const DateNow = Date.now;
@@ -1620,10 +1624,6 @@
       ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, 'byteOffset').get);
     const TypedArraySet = uncurryThis(TypedArrayPrototype.set);
     const utf8Encoding = encodingForLabel('utf-8');
-
-    // Blob -> { bytes, type }. The bytes are private, immutable by
-    // convention, and never returned directly to script.
-    const blobs = new WeakMapCtor();
 
     // File -> { name, lastModified }. Every File also has a Blob record.
     const files = new WeakMapCtor();
@@ -5471,6 +5471,27 @@
       return initUrl(self, parts);
     }
 
+    static createObjectURL(blob) {
+      requireArguments(arguments.length, 1, 'URL.createObjectURL');
+      if (WeakMapGet(blobs, blob) === undefined) {
+        throw typeError('URL.createObjectURL requires a Blob.');
+      }
+      let url;
+      do {
+        url = 'blob:null/' + createUuid(cryptoObject);
+      } while (MapGet(blobUrls, url) !== undefined);
+      MapSet(blobUrls, url, blob);
+      return url;
+    }
+
+    static revokeObjectURL(url) {
+      requireArguments(arguments.length, 1, 'URL.revokeObjectURL');
+      const parts = urlParse(toUSVString(url), undefined);
+      if (parts !== null && parts[kProtocol] === 'blob:') {
+        MapDelete(blobUrls, parts[kHref]);
+      }
+    }
+
     static parse(url, base = undefined) {
       const parts = parseUrlArguments(url, base, arguments.length, 'URL.parse');
       return parts === null ? null : initUrl(createPlatformObject(URL.prototype, kPlatformObject), parts);
@@ -8949,6 +8970,7 @@
   }
 
   defineInterface(Crypto, 'Crypto', undefined);
+  const createUuid = uncurryThis(Crypto.prototype.randomUUID);
   const cryptoObject = ObjectFreeze(createPlatformObject(Crypto.prototype, kPlatformObject));
 
   // The global attributes: `performance` ([Replaceable]) and `crypto`
