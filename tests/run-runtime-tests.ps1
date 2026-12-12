@@ -464,6 +464,8 @@ $cases = @(
      Has = @("multipart-read done:", " 0 failed"); Not = @("MULTIPART-READ FAIL", "Uncaught") },
   @{ Name = "url-lazy (10.5)"; File = "web-url-lazy.js"; Exit = 0; MaxSeconds = 30;
      Has = @("url-lazy done:", " 0 failed"); Not = @("URL-LAZY FAIL", "Uncaught") },
+  @{ Name = "timer stress"; File = "timer-stress.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("timer-stress done:", " 0 failed"); Not = @("TIMER-STRESS FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

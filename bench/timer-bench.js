@@ -10,16 +10,8 @@
 // forge::core::platform::TimerScheduler for due-time bookkeeping
 // underneath it (see HISTORY.md/ROADMAP.md's Phase 6 entry).
 //
-// Deliberately all-zero-delay rather than staggered delays: every timer
-// becomes due in the same PopDue() pass, keeping this benchmark's
-// wall-clock time bounded by scheduling/dispatch overhead rather than
-// real elapsed wait time. A staggered-delay variant (many timers due one
-// at a time, spread over real wall-clock time) would be a better stress
-// test of TimerScheduler's linear NextDueDelay()/PopDue() scan cost per
-// event-loop tick specifically, but was left out here to keep this run
-// fast and comparable across all three runtimes — see the optimization
-// notes for why that scan is a known architectural risk worth watching
-// as pending-timer counts grow.
+// Zero-delay timers measure registration and ordered dispatch, with no
+// intentional wait. See timer-scaling.js for the checks at multiple sizes.
 if (typeof print === "undefined") { var print = console.log; }
 
 // 100,000 since 2026-11-11 (was 5,000, only a few milliseconds of work).

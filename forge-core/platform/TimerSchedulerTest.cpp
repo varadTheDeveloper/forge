@@ -439,6 +439,914 @@ void Test_DueTimersFireInOrder()
     }
 }
 
+//==============================================================================
+// Randomized deadlines, duplicate deadlines, eager cancellation, and
+// incremental sweeps. The reference order is computed independently by
+// scanning the original registration sequence for each deadline.
+//==============================================================================
+
+struct HeapOrderProbe
+{
+    Size* output;
+    Size* written;
+    Size capacity;
+    Size registration;
+    u64 deadline;
+    TimerId id;
+    bool live;
+};
+
+void HeapRecordRegistration(void* userData) noexcept
+{
+    auto* probe = static_cast<HeapOrderProbe*>(userData);
+
+    CHECK(probe->live);
+    CHECK(*probe->written < probe->capacity);
+
+    if (*probe->written < probe->capacity)
+    {
+        probe->output[*probe->written] = probe->registration;
+        ++(*probe->written);
+    }
+}
+
+u64 HeapNextRandom(u64& state) noexcept
+{
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    return state;
+}
+
+void Test_HeapRandomizedOrdering()
+{
+    std::printf("Test_HeapRandomizedOrdering...\n");
+
+    constexpr Size timerCount = 2048;
+    constexpr u64 deadlineCount = 97;
+
+    TimerScheduler sched;
+    HeapOrderProbe probes[timerCount]{};
+    Size output[timerCount]{};
+    Size written = 0;
+    Size liveCount = 0;
+    u64 random = 0xD1B54A32D192ED03ULL;
+
+    for (Size index = 0; index < timerCount; ++index)
+    {
+        HeapOrderProbe& probe = probes[index];
+        probe.output = output;
+        probe.written = &written;
+        probe.capacity = timerCount;
+        probe.registration = index;
+        probe.deadline = HeapNextRandom(random) % deadlineCount;
+
+        Result<TimerId> id = sched.Schedule(
+            0, probe.deadline, false, &HeapRecordRegistration, &probe);
+
+        CHECK(id.HasValue());
+
+        if (id.HasError())
+        {
+            return;
+        }
+
+        probe.id = id.Value();
+        probe.live = true;
+        ++liveCount;
+
+        // Interleave arbitrary removals with growth so the replacement
+        // entry sometimes has to move upward and sometimes downward.
+        if (index != 0 && (HeapNextRandom(random) & 3) == 0)
+        {
+            const Size victim = static_cast<Size>(
+                HeapNextRandom(random) % (index + 1));
+
+            sched.Cancel(probes[victim].id);
+
+            if (probes[victim].live)
+            {
+                probes[victim].live = false;
+                --liveCount;
+            }
+        }
+
+        CHECK(sched.Count() == liveCount);
+    }
+
+    for (Size attempt = 0; attempt < timerCount / 2; ++attempt)
+    {
+        const Size victim = static_cast<Size>(
+            HeapNextRandom(random) % timerCount);
+
+        sched.Cancel(probes[victim].id);
+        sched.Cancel(probes[victim].id);
+
+        if (probes[victim].live)
+        {
+            probes[victim].live = false;
+            --liveCount;
+        }
+    }
+
+    CHECK(sched.Count() == liveCount);
+
+    Size checked = 0;
+
+    for (u64 now = 0; now < deadlineCount; ++now)
+    {
+        Size expectedFired = 0;
+        u64 earliest = deadlineCount;
+
+        for (Size index = 0; index < timerCount; ++index)
+        {
+            const HeapOrderProbe& probe = probes[index];
+
+            if (!probe.live)
+            {
+                continue;
+            }
+
+            if (probe.deadline < earliest)
+            {
+                earliest = probe.deadline;
+            }
+
+            if (probe.deadline == now)
+            {
+                ++expectedFired;
+            }
+        }
+
+        u64 delay = 123456;
+        const bool found = sched.NextDueDelay(now, delay);
+
+        CHECK(found == (liveCount != 0));
+
+        if (liveCount != 0)
+        {
+            CHECK(earliest >= now);
+            CHECK(delay == earliest - now);
+        }
+        else
+        {
+            CHECK(delay == 123456);
+        }
+
+        CHECK(sched.PopDue(now) == expectedFired);
+        CHECK(written == checked + expectedFired);
+
+        for (Size index = 0; index < timerCount; ++index)
+        {
+            HeapOrderProbe& probe = probes[index];
+
+            if (probe.live && probe.deadline == now)
+            {
+                CHECK(checked < written);
+
+                if (checked < written)
+                {
+                    CHECK(output[checked] == index);
+                }
+
+                ++checked;
+                probe.live = false;
+                --liveCount;
+            }
+        }
+
+        CHECK(sched.Count() == liveCount);
+        CHECK(sched.Empty() == (liveCount == 0));
+        CHECK(sched.PopDue(now) == 0);
+    }
+
+    CHECK(checked == written);
+    CHECK(sched.Empty());
+}
+
+//==============================================================================
+// Arbitrary heap removal must repair upward as well as downward.
+//==============================================================================
+
+void Test_HeapCancellationRepair()
+{
+    std::printf("Test_HeapCancellationRepair...\n");
+
+    TimerScheduler sched;
+    OrderState state{};
+
+    // In insertion order these form the heap [1, 10, 2, 11, 12, 3, 4].
+    // Removing 12 replaces it with 4, which must rise above 10.
+    Result<TimerId> a = sched.Schedule(0, 1, false, &RecordOrder<'a'>, &state);
+    Result<TimerId> b = sched.Schedule(0, 10, false, &RecordOrder<'b'>, &state);
+    Result<TimerId> c = sched.Schedule(0, 2, false, &RecordOrder<'c'>, &state);
+    Result<TimerId> d = sched.Schedule(0, 11, false, &RecordOrder<'d'>, &state);
+    Result<TimerId> e = sched.Schedule(0, 12, false, &RecordOrder<'e'>, &state);
+    Result<TimerId> f = sched.Schedule(0, 3, false, &RecordOrder<'f'>, &state);
+    Result<TimerId> g = sched.Schedule(0, 4, false, &RecordOrder<'g'>, &state);
+
+    const bool scheduled =
+        a.HasValue() && b.HasValue() && c.HasValue() && d.HasValue() &&
+        e.HasValue() && f.HasValue() && g.HasValue();
+
+    CHECK(scheduled);
+
+    if (!scheduled)
+    {
+        return;
+    }
+
+    sched.Cancel(e.Value());
+    sched.Cancel(e.Value());
+
+    CHECK(sched.Count() == 6);
+    CHECK(sched.PopDue(4) == 4);
+    CHECK(SameText(state.order, "acfg"));
+
+    u64 delay = 0;
+    CHECK(sched.NextDueDelay(4, delay));
+    CHECK(delay == 6);
+
+    sched.Cancel(b.Value());
+
+    CHECK(sched.Count() == 1);
+    CHECK(sched.NextDueDelay(4, delay));
+    CHECK(delay == 7);
+    CHECK(sched.PopDue(11) == 1);
+    CHECK(SameText(state.order, "acfgd"));
+    CHECK(sched.Empty());
+}
+
+//==============================================================================
+// Deferred repeats must be visible to Count(), Empty(), NextDueDelay(),
+// and Cancel() even when the active heap becomes empty.
+//==============================================================================
+
+struct HeapDeferredQueryState
+{
+    TimerScheduler* sched;
+    TimerId first;
+    TimerId second;
+    TimerId future;
+    int firstCalls;
+    int secondCalls;
+    int unexpectedCalls;
+};
+
+void HeapUnexpectedTimer(void* userData) noexcept
+{
+    ++static_cast<HeapDeferredQueryState*>(userData)->unexpectedCalls;
+}
+
+void HeapFirstDeferred(void* userData) noexcept
+{
+    auto* state = static_cast<HeapDeferredQueryState*>(userData);
+    ++state->firstCalls;
+
+    u64 delay = 999;
+
+    CHECK(state->sched->Count() == 3);
+    CHECK(!state->sched->Empty());
+
+    // The second repeat remains eligible and is already due.
+    CHECK(state->sched->NextDueDelay(10, delay));
+    CHECK(delay == 0);
+
+    // Nested dispatch cannot consume the second repeat or future timer.
+    CHECK(state->sched->PopDue(1000) == 0);
+    CHECK(state->secondCalls == 0);
+    CHECK(state->unexpectedCalls == 0);
+    CHECK(state->sched->Count() == 3);
+}
+
+void HeapSecondDeferred(void* userData) noexcept
+{
+    auto* state = static_cast<HeapDeferredQueryState*>(userData);
+    ++state->secondCalls;
+
+    u64 delay = 999;
+
+    // The live deadlines are 12, 20, and 100. The earliest deadline
+    // belongs to the first repeat, behind the second in the suffix.
+    CHECK(state->sched->Count() == 3);
+    CHECK(state->sched->NextDueDelay(10, delay));
+    CHECK(delay == 2);
+
+    state->sched->Cancel(state->future);
+
+    // There are now no active heap entries, but two live repeats.
+    CHECK(state->sched->Count() == 2);
+    CHECK(!state->sched->Empty());
+    CHECK(state->sched->NextDueDelay(10, delay));
+    CHECK(delay == 2);
+
+    state->sched->Cancel(state->first);
+    state->sched->Cancel(state->first);
+
+    CHECK(state->sched->Count() == 1);
+    CHECK(state->sched->NextDueDelay(10, delay));
+    CHECK(delay == 10);
+
+    state->sched->Cancel(state->second);
+
+    CHECK(state->sched->Empty());
+    CHECK(state->sched->Count() == 0);
+
+    delay = 987654;
+    CHECK(!state->sched->NextDueDelay(10, delay));
+    CHECK(delay == 987654);
+    CHECK(state->sched->PopDue(1000) == 0);
+}
+
+void Test_HeapDeferredQueriesAndCancellation()
+{
+    std::printf("Test_HeapDeferredQueriesAndCancellation...\n");
+
+    TimerScheduler sched;
+    HeapDeferredQueryState state{};
+    state.sched = &sched;
+
+    Result<TimerId> first =
+        sched.Schedule(0, 6, true, &HeapFirstDeferred, &state);
+    Result<TimerId> second =
+        sched.Schedule(0, 10, true, &HeapSecondDeferred, &state);
+    Result<TimerId> future =
+        sched.Schedule(0, 100, false, &HeapUnexpectedTimer, &state);
+
+    const bool scheduled =
+        first.HasValue() && second.HasValue() && future.HasValue();
+
+    CHECK(scheduled);
+
+    if (!scheduled)
+    {
+        return;
+    }
+
+    state.first = first.Value();
+    state.second = second.Value();
+    state.future = future.Value();
+
+    CHECK(sched.PopDue(10) == 2);
+    CHECK(state.firstCalls == 1);
+    CHECK(state.secondCalls == 1);
+    CHECK(state.unexpectedCalls == 0);
+    CHECK(sched.Empty());
+    CHECK(sched.PopDue(1000) == 0);
+
+    // The outer sweep must have released its non-reentrancy guard.
+    CHECK(sched.Schedule(1000, 0, false, &HeapUnexpectedTimer, &state).HasValue());
+    CHECK(sched.PopDue(1000) == 1);
+    CHECK(state.unexpectedCalls == 1);
+    CHECK(sched.Empty());
+}
+
+//==============================================================================
+// Overdue repeat cadence, zero intervals, and ordering across successive
+// sweeps at an unchanged clock value.
+//==============================================================================
+
+void Test_HeapOverdueRepeatCadence()
+{
+    std::printf("Test_HeapOverdueRepeatCadence...\n");
+
+    TimerScheduler sched;
+    OrderState state{};
+
+    Result<TimerId> periodic =
+        sched.Schedule(0, 5, true, &RecordOrder<'p'>, &state);
+    Result<TimerId> zero =
+        sched.Schedule(0, 0, true, &RecordOrder<'z'>, &state);
+    Result<TimerId> once =
+        sched.Schedule(0, 10, false, &RecordOrder<'o'>, &state);
+
+    const bool scheduled =
+        periodic.HasValue() && zero.HasValue() && once.HasValue();
+
+    CHECK(scheduled);
+
+    if (!scheduled)
+    {
+        return;
+    }
+
+    // p advances to 10 but must wait for another sweep. The one-shot
+    // at 10 still fires during this sweep.
+    CHECK(sched.PopDue(20) == 3);
+    CHECK(SameText(state.order, "zpo"));
+    CHECK(sched.Count() == 2);
+
+    u64 delay = 999;
+    CHECK(sched.NextDueDelay(20, delay));
+    CHECK(delay == 0);
+
+    CHECK(sched.PopDue(20) == 2);
+    CHECK(SameText(state.order, "zpozp"));
+
+    CHECK(sched.PopDue(20) == 2);
+    CHECK(SameText(state.order, "zpozpzp"));
+
+    CHECK(sched.PopDue(20) == 2);
+    CHECK(SameText(state.order, "zpozpzpzp"));
+
+    // p is now due at 25. Only the zero-interval repeat remains due.
+    CHECK(sched.PopDue(20) == 1);
+    CHECK(SameText(state.order, "zpozpzpzpz"));
+
+    sched.Cancel(zero.Value());
+
+    CHECK(sched.NextDueDelay(20, delay));
+    CHECK(delay == 5);
+    CHECK(sched.PopDue(24) == 0);
+    CHECK(sched.PopDue(25) == 1);
+    CHECK(SameText(state.order, "zpozpzpzpzp"));
+
+    sched.Cancel(periodic.Value());
+    CHECK(sched.Empty());
+}
+
+//==============================================================================
+// Same-time callbacks insert both one-shots and repeats while several
+// repeats are deferred. Cancellation touches the active heap, an older
+// deferred repeat, the currently firing repeat, and a newly inserted id.
+//==============================================================================
+
+struct HeapMutationState
+{
+    TimerScheduler* sched;
+    OrderState order;
+    TimerId first;
+    TimerId second;
+    TimerId pending;
+    TimerId spawnedRepeat;
+    int spawnedRepeatCalls;
+};
+
+void HeapSpawnedRepeat(void* userData) noexcept
+{
+    auto* state = static_cast<HeapMutationState*>(userData);
+
+    RecordOrder<'r'>(&state->order);
+    ++state->spawnedRepeatCalls;
+
+    u64 delay = 999;
+    CHECK(state->sched->NextDueDelay(50, delay));
+    CHECK(delay == 0);
+
+    if (state->spawnedRepeatCalls == 2)
+    {
+        state->sched->Cancel(state->spawnedRepeat);
+        CHECK(state->sched->Empty());
+    }
+}
+
+void HeapMutationFirst(void* userData) noexcept
+{
+    auto* state = static_cast<HeapMutationState*>(userData);
+    RecordOrder<'a'>(&state->order);
+
+    CHECK(state->sched->Schedule(
+        50, 0, false, &RecordOrder<'d'>, &state->order).HasValue());
+
+    CHECK(state->sched->Count() == 5);
+}
+
+void HeapMutationSecond(void* userData) noexcept
+{
+    auto* state = static_cast<HeapMutationState*>(userData);
+    RecordOrder<'b'>(&state->order);
+
+    // Both a and b are deferred. c, x, and d are still eligible.
+    CHECK(state->sched->Count() == 5);
+
+    state->sched->Cancel(state->pending);
+    CHECK(state->sched->Count() == 4);
+
+    Result<TimerId> removed = state->sched->Schedule(
+        50, 0, false, &RecordOrder<'x'>, &state->order);
+
+    CHECK(removed.HasValue());
+
+    if (removed.HasValue())
+    {
+        state->sched->Cancel(removed.Value());
+    }
+
+    Result<TimerId> repeat = state->sched->Schedule(
+        50, 0, true, &HeapSpawnedRepeat, state);
+
+    CHECK(repeat.HasValue());
+
+    if (repeat.HasValue())
+    {
+        state->spawnedRepeat = repeat.Value();
+    }
+
+    state->sched->Cancel(state->first);
+    state->sched->Cancel(state->second);
+
+    CHECK(state->sched->Count() == 3);
+    CHECK(state->sched->PopDue(50) == 0);
+    CHECK(SameText(state->order.order, "ab"));
+
+    CHECK(state->sched->Schedule(
+        50, 0, false, &RecordOrder<'e'>, &state->order).HasValue());
+}
+
+void Test_HeapSameTimeMutations()
+{
+    std::printf("Test_HeapSameTimeMutations...\n");
+
+    TimerScheduler sched;
+    HeapMutationState state{};
+    state.sched = &sched;
+
+    Result<TimerId> first =
+        sched.Schedule(50, 0, true, &HeapMutationFirst, &state);
+    Result<TimerId> second =
+        sched.Schedule(50, 0, true, &HeapMutationSecond, &state);
+    Result<TimerId> third =
+        sched.Schedule(50, 0, false, &RecordOrder<'c'>, &state.order);
+    Result<TimerId> pending =
+        sched.Schedule(50, 0, false, &RecordOrder<'x'>, &state.order);
+
+    const bool scheduled =
+        first.HasValue() && second.HasValue() &&
+        third.HasValue() && pending.HasValue();
+
+    CHECK(scheduled);
+
+    if (!scheduled)
+    {
+        return;
+    }
+
+    state.first = first.Value();
+    state.second = second.Value();
+    state.pending = pending.Value();
+
+    CHECK(sched.PopDue(50) == 6);
+    CHECK(SameText(state.order.order, "abcdre"));
+    CHECK(state.spawnedRepeatCalls == 1);
+    CHECK(sched.Count() == 1);
+
+    CHECK(sched.PopDue(50) == 1);
+    CHECK(SameText(state.order.order, "abcdrer"));
+    CHECK(state.spawnedRepeatCalls == 2);
+    CHECK(sched.Empty());
+}
+
+//==============================================================================
+// Sustained high churn: many zero-interval repeats, repeated vector growth
+// from callbacks, same-deadline FIFO ordering, eager cancellation, and
+// reinsertion of surviving deferred repeats over multiple sweeps.
+//==============================================================================
+
+constexpr Size heapChurnRepeatCount = 128;
+constexpr Size heapChurnBatchSize = 16;
+constexpr Size heapChurnSweepCount = 12;
+
+struct HeapChurnState;
+
+struct HeapChurnRepeat
+{
+    HeapChurnState* state;
+    Size registration;
+    TimerId id;
+    Size calls;
+    bool live;
+};
+
+struct HeapChurnChild
+{
+    HeapChurnState* state;
+    Size registration;
+    bool cancelled;
+};
+
+struct HeapChurnState
+{
+    TimerScheduler* sched;
+    HeapChurnRepeat repeats[heapChurnRepeatCount];
+    HeapChurnChild children[heapChurnRepeatCount * heapChurnBatchSize];
+    Size sweep;
+    Size liveRepeats;
+    Size nextRepeat;
+    Size repeatCalls;
+    Size childrenScheduled;
+    Size childrenCancelled;
+    Size childrenFired;
+    Size nextChild;
+    Size futureCalls;
+};
+
+void HeapChurnFutureCallback(void* userData) noexcept
+{
+    ++static_cast<HeapChurnState*>(userData)->futureCalls;
+}
+
+void HeapChurnChildCallback(void* userData) noexcept
+{
+    auto* child = static_cast<HeapChurnChild*>(userData);
+    HeapChurnState& state = *child->state;
+
+    CHECK(!child->cancelled);
+
+    while (state.nextChild < state.childrenScheduled &&
+           state.children[state.nextChild].cancelled)
+    {
+        ++state.nextChild;
+    }
+
+    CHECK(child->registration == state.nextChild);
+    ++state.nextChild;
+    ++state.childrenFired;
+
+    // Every original repeat has a lower id than any child.
+    CHECK(state.nextRepeat == heapChurnRepeatCount);
+
+    if (state.childrenFired == 1)
+    {
+        CHECK(state.sched->PopDue(10000) == 0);
+        CHECK(state.futureCalls == 0);
+    }
+}
+
+void HeapChurnRepeatCallback(void* userData) noexcept
+{
+    auto* repeat = static_cast<HeapChurnRepeat*>(userData);
+    HeapChurnState& state = *repeat->state;
+
+    CHECK(repeat->live);
+    CHECK(repeat->calls == state.sweep);
+    CHECK(state.childrenFired == 0);
+
+    while (state.nextRepeat < heapChurnRepeatCount &&
+           !state.repeats[state.nextRepeat].live)
+    {
+        ++state.nextRepeat;
+    }
+
+    CHECK(repeat->registration == state.nextRepeat);
+
+    ++state.nextRepeat;
+    ++repeat->calls;
+    ++state.repeatCalls;
+
+    for (Size index = 0; index < heapChurnBatchSize; ++index)
+    {
+        const Size slot = state.childrenScheduled;
+
+        if (slot >= heapChurnRepeatCount * heapChurnBatchSize)
+        {
+            CHECK(false);
+            return;
+        }
+
+        HeapChurnChild& child = state.children[slot];
+        child.state = &state;
+        child.registration = slot;
+        child.cancelled = false;
+
+        Result<TimerId> id = state.sched->Schedule(
+            100, 0, false, &HeapChurnChildCallback, &child);
+
+        CHECK(id.HasValue());
+
+        if (id.HasError())
+        {
+            return;
+        }
+
+        ++state.childrenScheduled;
+
+        // Remove newly inserted heap entries while the deferred suffix
+        // is repeatedly displaced by subsequent insertions.
+        if ((slot + state.sweep) % 7 == 0)
+        {
+            state.sched->Cancel(id.Value());
+            child.cancelled = true;
+            ++state.childrenCancelled;
+        }
+    }
+
+    // Retire a different group of repeats on each sweep. Keep the
+    // final registration live so every sweep has a stable last repeat.
+    if (repeat->registration + 1 < heapChurnRepeatCount &&
+        repeat->registration % (heapChurnSweepCount + 1) == state.sweep)
+    {
+        state.sched->Cancel(repeat->id);
+        repeat->live = false;
+        --state.liveRepeats;
+    }
+
+    CHECK(state.sched->Count() ==
+          state.liveRepeats + 1 +
+          state.childrenScheduled - state.childrenCancelled);
+
+    u64 delay = 999;
+    CHECK(state.sched->NextDueDelay(100, delay));
+    CHECK(delay == 0);
+}
+
+void Test_HeapSustainedChurn()
+{
+    std::printf("Test_HeapSustainedChurn...\n");
+
+    TimerScheduler sched;
+    HeapChurnState state{};
+    state.sched = &sched;
+
+    Result<TimerId> future =
+        sched.Schedule(100, 900, false, &HeapChurnFutureCallback, &state);
+
+    CHECK(future.HasValue());
+
+    if (future.HasError())
+    {
+        return;
+    }
+
+    for (Size index = 0; index < heapChurnRepeatCount; ++index)
+    {
+        HeapChurnRepeat& repeat = state.repeats[index];
+        repeat.state = &state;
+        repeat.registration = index;
+
+        Result<TimerId> id =
+            sched.Schedule(100, 0, true, &HeapChurnRepeatCallback, &repeat);
+
+        CHECK(id.HasValue());
+
+        if (id.HasError())
+        {
+            return;
+        }
+
+        repeat.id = id.Value();
+        repeat.live = true;
+        ++state.liveRepeats;
+    }
+
+    for (Size sweep = 0; sweep < heapChurnSweepCount; ++sweep)
+    {
+        state.sweep = sweep;
+        state.nextRepeat = 0;
+        state.repeatCalls = 0;
+        state.childrenScheduled = 0;
+        state.childrenCancelled = 0;
+        state.childrenFired = 0;
+        state.nextChild = 0;
+
+        const Size expectedRepeats = state.liveRepeats;
+        const Size fired = sched.PopDue(100);
+
+        CHECK(state.repeatCalls == expectedRepeats);
+        CHECK(state.childrenScheduled == expectedRepeats * heapChurnBatchSize);
+        CHECK(state.childrenFired ==
+              state.childrenScheduled - state.childrenCancelled);
+        CHECK(fired == expectedRepeats + state.childrenFired);
+        CHECK(state.futureCalls == 0);
+        CHECK(sched.Count() == state.liveRepeats + 1);
+
+        for (Size index = 0; index < heapChurnRepeatCount; ++index)
+        {
+            const HeapChurnRepeat& repeat = state.repeats[index];
+
+            if (repeat.live)
+            {
+                CHECK(repeat.calls == sweep + 1);
+            }
+        }
+
+        u64 delay = 999;
+        CHECK(sched.NextDueDelay(100, delay));
+        CHECK(delay == 0);
+        CHECK(sched.PopDue(99) == 0);
+    }
+
+    for (Size index = 0; index < heapChurnRepeatCount; ++index)
+    {
+        sched.Cancel(state.repeats[index].id);
+    }
+
+    CHECK(sched.Count() == 1);
+
+    u64 delay = 0;
+    CHECK(sched.NextDueDelay(100, delay));
+    CHECK(delay == 900);
+    CHECK(sched.PopDue(999) == 0);
+    CHECK(sched.PopDue(1000) == 1);
+    CHECK(state.futureCalls == 1);
+    CHECK(sched.Empty());
+}
+
+//==============================================================================
+// Large batches exercise the dispatch path without explicit cancellation
+// or callback-side queries. No wall-clock threshold is imposed.
+//==============================================================================
+
+struct HeapBatchState
+{
+    Size calls;
+};
+
+void HeapBatchCallback(void* userData) noexcept
+{
+    ++static_cast<HeapBatchState*>(userData)->calls;
+}
+
+void Test_HeapLargeBatches()
+{
+    std::printf("Test_HeapLargeBatches...\n");
+
+    constexpr Size batchSize = 32768;
+
+    TimerScheduler sched;
+    HeapBatchState state{};
+
+    // Descending deadlines force repeated upward heap repairs.
+    for (Size index = 0; index < batchSize; ++index)
+    {
+        Result<TimerId> id = sched.Schedule(
+            0,
+            static_cast<u64>(batchSize - index),
+            false,
+            &HeapBatchCallback,
+            &state);
+
+        CHECK(id.HasValue());
+
+        if (id.HasError())
+        {
+            return;
+        }
+    }
+
+    CHECK(sched.Count() == batchSize);
+    CHECK(sched.PopDue(0) == 0);
+    CHECK(sched.PopDue(batchSize / 2) == batchSize / 2);
+    CHECK(state.calls == batchSize / 2);
+    CHECK(sched.Count() == batchSize / 2);
+
+    u64 delay = 0;
+    CHECK(sched.NextDueDelay(batchSize / 2, delay));
+    CHECK(delay == 1);
+
+    CHECK(sched.PopDue(batchSize) == batchSize / 2);
+    CHECK(state.calls == batchSize);
+    CHECK(sched.Empty());
+
+    // Reuse the scheduler with a large equal-deadline repeat population.
+    state.calls = 0;
+
+    for (Size index = 0; index < batchSize; ++index)
+    {
+        Result<TimerId> id =
+            sched.Schedule(0, 0, true, &HeapBatchCallback, &state);
+
+        CHECK(id.HasValue());
+
+        if (id.HasError())
+        {
+            return;
+        }
+    }
+
+    for (Size sweep = 1; sweep <= 3; ++sweep)
+    {
+        CHECK(sched.PopDue(0) == batchSize);
+        CHECK(state.calls == batchSize * sweep);
+        CHECK(sched.Count() == batchSize);
+        CHECK(sched.NextDueDelay(0, delay));
+        CHECK(delay == 0);
+    }
+}
+
+void Test_HeapRegressions()
+{
+    TimerScheduler scheduler;
+    const auto callback = [](void*) noexcept {};
+    constexpr u64 last = ~u64{0};
+    CHECK(scheduler.Schedule(0, 1, false, nullptr, nullptr).HasError());
+    CHECK(scheduler.Schedule(last, 1, false, callback, nullptr).HasError());
+    CHECK(scheduler.Empty());
+    CHECK(scheduler.Schedule(last - 3, 2, true, callback, nullptr).HasValue());
+    CHECK(scheduler.PopDue(last - 1) == 1);
+    u64 delay = 0;
+    CHECK(scheduler.NextDueDelay(last - 1, delay) && delay == 1);
+    CHECK(scheduler.PopDue(last - 1) == 0);
+    CHECK(scheduler.PopDue(last) == 1);
+
+    Test_HeapRandomizedOrdering();
+    Test_HeapCancellationRepair();
+    Test_HeapDeferredQueriesAndCancellation();
+    Test_HeapOverdueRepeatCadence();
+    Test_HeapSameTimeMutations();
+    Test_HeapSustainedChurn();
+    Test_HeapLargeBatches();
+}
+
 } // namespace
 
 int main()
@@ -451,6 +1359,7 @@ int main()
     Test_NextDueDelayAcrossConcurrentTimers();
     Test_ScheduleFromCallbackDuringPopDue();
     Test_DueTimersFireInOrder();
+    Test_HeapRegressions();
 
     if (g_failures == 0)
     {
