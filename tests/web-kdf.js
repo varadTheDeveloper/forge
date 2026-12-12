@@ -134,7 +134,7 @@ test("base keys cannot be extractable or exported", async () => {
     const key = await baseKey(params);
     equal(key.extractable, false, "base key extractability");
     await rejects(() => subtle.exportKey("raw", key),
-                  "InvalidAccessError", `${params.name} export`);
+                  "NotSupportedError", `${params.name} export`);
   }
 });
 
@@ -178,6 +178,26 @@ test("PBKDF2 rejects zero iterations", async () => {
   const key = await baseKey(pbkdf2);
   await rejects(() => subtle.deriveBits({ ...pbkdf2, iterations: 0 }, key, 128),
                 "OperationError", "zero iterations");
+});
+
+test("derivation snapshots input views and isolates concurrent calls", async () => {
+  const material = new Uint8Array(24).fill(11);
+  const key = await subtle.importKey("raw", material.subarray(1, 23), "HKDF", false, ["deriveBits"]);
+  material.fill(0);
+  const salt = new Uint8Array(hkdf.salt);
+  const info = new Uint8Array(hkdf.info);
+  const first = subtle.deriveBits({ ...hkdf, salt, info }, key, 336);
+  salt.fill(0);
+  info.fill(0);
+  const second = subtle.deriveBits(hkdf, key, 336);
+  const results = await Promise.all([first, second]);
+  checkBytes(results[0], new Uint8Array(results[1]));
+  equal(results[0] === results[1], false, "distinct outputs");
+});
+
+test("invalid HKDF length rejects before dispatch", async () => {
+  const key = await baseKey(hkdf);
+  await rejects(() => subtle.deriveBits(hkdf, key, (255 * 32 + 1) * 8), "OperationError", "HKDF limit");
 });
 
 const timeout = setTimeout(() => {

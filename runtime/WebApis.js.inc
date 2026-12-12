@@ -8794,6 +8794,10 @@ R"FORGEJS(      if (this !== subtleObject) {
         if (record === undefined) {
           throw typeError('Expected a CryptoKey.');
         }
+        // Web Crypto checks operation support before extractability.
+        if (record.name === 'HKDF' || record.name === 'PBKDF2') {
+          throw new DOMException('Derivation keys cannot be exported.', 'NotSupportedError');
+        }
         if (!record.extractable) {
           throw new DOMException('Key is not extractable.', 'InvalidAccessError');
         }
@@ -8944,14 +8948,14 @@ R"FORGEJS(      if (this !== subtleObject) {
   function fireTrusted(event) {
     const state = eventStateOf(event);
     state.isTrusted = true;
-    return dispatch(global, targetListeners(global), event, state);
+)FORGEJS",
+R"FORGEJS(    return dispatch(global, targetListeners(global), event, state);
   }
 
   // Returns true if no listener cancelled it (the error is then fatal).
   internals.dispatchError = (error, message, filename, lineno, colno) => fireTrusted(
     makeInternalEvent(ErrorEvent, 'error', {
-)FORGEJS",
-R"FORGEJS(      __proto__: null, cancelable: true, colno, error, filename, lineno, message,
+      __proto__: null, cancelable: true, colno, error, filename, lineno, message,
     }));
 
   // HTML's "outstanding rejected promises": rejections whose

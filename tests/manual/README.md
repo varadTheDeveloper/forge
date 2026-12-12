@@ -33,3 +33,9 @@ case also checks that changing the tag causes authentication to fail.
 Run `node tests/manual/compression-interop.mjs path/to/forge.exe` to check
 gzip, deflate and raw deflate in both directions with Node. It covers
 repetitive and pseudorandom data around the native block boundaries.
+
+## Key derivation
+
+Run `node tests/manual/kdf-interop.mjs path/to/forge.exe` to compare
+640 HKDF and PBKDF2 cases with Node using public test inputs. The small
+iteration counts keep the tests quick and are for test use only.

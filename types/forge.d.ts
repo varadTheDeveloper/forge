@@ -1143,7 +1143,7 @@ declare global {
   /**
    * The Web Cryptography API's SubtleCrypto (Phase 10.6): `digest` with
    * SHA-1, SHA-256, SHA-384 and SHA-512, plus HMAC generation, raw/JWK import, export, sign
-   * and verify, plus AES-GCM encrypt and decrypt on Windows. The remaining operations reject with a
+   * and verify, AES-GCM encryption, HKDF and PBKDF2 on Windows. The remaining operations reject with a
    * NotSupportedError until Phase 10.6.1 and 10.6.2.
    */
   class SubtleCrypto {
@@ -1155,7 +1155,7 @@ declare global {
            data: ForgeBufferSource): Promise<boolean>;
     generateKey(algorithm: string | object, extractable: boolean, keyUsages: readonly string[]): Promise<CryptoKey>;
     deriveKey(algorithm: string | object, baseKey: CryptoKey, derivedKeyType: string | object,
-              extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
+              extractable: boolean, keyUsages: readonly string[]): Promise<CryptoKey>;
     deriveBits(algorithm: string | object, baseKey: CryptoKey, length?: number | null): Promise<ArrayBuffer>;
     importKey(format: string, keyData: ForgeBufferSource | object, algorithm: string | object,
               extractable: boolean, keyUsages: readonly string[]): Promise<CryptoKey>;
@@ -1168,7 +1168,7 @@ declare global {
             wrapAlgorithm: string | object): Promise<ArrayBuffer>;
     unwrapKey(format: string, wrappedKey: ForgeBufferSource, unwrappingKey: CryptoKey,
               unwrapAlgorithm: string | object, unwrappedKeyAlgorithm: string | object,
-              extractable: boolean, keyUsages: string[]): Promise<CryptoKey>;
+              extractable: boolean, keyUsages: readonly string[]): Promise<CryptoKey>;
   }
 
   /** Random values from the operating system's generator (Phase 10.6). */

@@ -8753,6 +8753,10 @@
         if (record === undefined) {
           throw typeError('Expected a CryptoKey.');
         }
+        // Web Crypto checks operation support before extractability.
+        if (record.name === 'HKDF' || record.name === 'PBKDF2') {
+          throw new DOMException('Derivation keys cannot be exported.', 'NotSupportedError');
+        }
         if (!record.extractable) {
           throw new DOMException('Key is not extractable.', 'InvalidAccessError');
         }
