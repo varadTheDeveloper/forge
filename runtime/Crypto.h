@@ -52,6 +52,13 @@ bool Hmac(Hash hash, const forge::core::u8* key, forge::core::Size keyLength,
           const forge::core::u8* data, forge::core::Size count,
           forge::core::u8* out) noexcept;
 
+/// RFC 3394. Output must be separate and exactly eight bytes longer
+/// for wrapping or eight bytes shorter for unwrapping.
+[[nodiscard]]
+bool AesWrap(bool unwrap, const forge::core::u8* key, forge::core::Size keyLength,
+             const forge::core::u8* input, forge::core::Size length,
+             forge::core::u8* output, forge::core::Size capacity) noexcept;
+
 /// AES-CBC with PKCS#7 padding when counterBits is zero, AES-CTR otherwise.
 /// CBC encryption needs space through the next full block. Other operations
 /// use inputLength bytes of storage. Only written bytes may be published.

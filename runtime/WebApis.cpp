@@ -2072,6 +2072,48 @@ bool NativeGenerateKeyBytes(JSContext* cx, unsigned argc, JS::Value* vp)
 
 // AES-CBC (counterBits == 0) or AES-CTR. CBC decryption returns the
 // unpadded length separately so JS can trim its private output buffer.
+bool NativeAesWrap(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    if (argc != 3 || !args[0].isBoolean() || !args[1].isObject() || !args[2].isObject())
+    {
+        return Misuse(cx, "aesWrap");
+    }
+    const bool unwrap = args[0].toBoolean();
+    const u8* data = nullptr;
+    Size length = 0;
+    if (!BufferSourceBytes(&args[2].toObject(), &data, &length) || length % 8 ||
+        length < (unwrap ? 24u : 16u) || length > 0xFFFFFFF7u)
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    const Size capacity = unwrap ? length - 8 : length + 8;
+    JS::RootedObject result(cx, JS::NewArrayBuffer(cx, capacity));
+    if (!result)
+    {
+        return false;
+    }
+
+    {
+        JS::AutoCheckCannotGC nogc;
+        const u8* key = nullptr;
+        Size keyLength = 0;
+        bool shared = false;
+        u8* output = JS::GetArrayBufferData(result, &shared, nogc);
+        if (!BufferSourceBytes(&args[1].toObject(), &key, &keyLength) ||
+            !BufferSourceBytes(&args[2].toObject(), &data, &length) ||
+            !crypto::AesWrap(unwrap, key, keyLength, data, length, output, capacity))
+        {
+            args.rval().setNull();
+            return true;
+        }
+    }
+    args.rval().setObject(*result);
+    return true;
+}
+
 bool NativeAesBlocks(JSContext* cx, unsigned argc, JS::Value* vp)
 {
     JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
@@ -2593,6 +2635,7 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("digest", NativeDigest, 2, 0),
     JS_FN("copyBufferSource", NativeCopyBufferSource, 1, 0),
     JS_FN("generateKeyBytes", NativeGenerateKeyBytes, 1, 0),
+    JS_FN("aesWrap", NativeAesWrap, 3, 0),
     JS_FN("aesBlocks", NativeAesBlocks, 5, 0),
     JS_FN("aesGcm", NativeAesGcm, 6, 0),
     JS_FN("openCompression", NativeOpenCompression, 2, 0),

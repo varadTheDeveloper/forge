@@ -102,6 +102,24 @@ void TestHmac()
     Check(!Hmac(Hash::Sha256, nullptr, 1, message, 8, tag), "missing HMAC key is refused");
 }
 
+void TestAesWrap()
+{
+    u8 key[16], data[16], wrapped[24], decoded[16];
+    for (unsigned i = 0; i < 16; ++i)
+    {
+        key[i] = static_cast<u8>(i);
+        data[i] = static_cast<u8>(17 * i);
+    }
+    Check(AesWrap(false, key, 16, data, 16, wrapped, 24) &&
+          Hex(wrapped, 24, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5"), "RFC 3394 wrap");
+    Check(AesWrap(true, key, 16, wrapped, 24, decoded, 16) &&
+          Hex(decoded, 16, "00112233445566778899aabbccddeeff"), "RFC 3394 unwrap");
+    wrapped[0] ^= 1;
+    Check(!AesWrap(true, key, 16, wrapped, 24, decoded, 16) &&
+          Hex(decoded, 16, "00000000000000000000000000000000"), "KW clears failed output");
+    Check(!AesWrap(false, key, 16, data, 16, wrapped, 16), "KW requires room for integrity value");
+}
+
 void TestAesBlocks()
 {
     const u8 key[16] = {};
@@ -201,6 +219,7 @@ int main()
     TestRandom();
 
 #if defined(_WIN32)
+    TestAesWrap();
     TestAesBlocks();
     TestAesGcm();
     TestDerivation();

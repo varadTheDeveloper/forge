@@ -1143,8 +1143,8 @@ declare global {
   /**
    * The Web Cryptography API's SubtleCrypto (Phase 10.6): `digest` with
    * SHA-1, SHA-256, SHA-384 and SHA-512, plus HMAC generation, raw/JWK import, export, sign
-   * and verify, AES-GCM, AES-CBC, AES-CTR, HKDF and PBKDF2 on Windows. The remaining operations reject with a
-   * NotSupportedError until Phase 10.6.1 and 10.6.2.
+   * and verify, AES-GCM, AES-CBC, AES-CTR, AES-KW, HKDF and PBKDF2 on Windows. The remaining operations reject with a
+   * NotSupportedError for unsupported algorithms.
    */
   class SubtleCrypto {
     digest(algorithm: string | { name: string }, data: ForgeBufferSource): Promise<ArrayBuffer>;

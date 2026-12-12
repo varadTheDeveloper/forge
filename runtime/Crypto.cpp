@@ -179,6 +179,87 @@ bool CounterMode(BCRYPT_KEY_HANDLE handle, u8* counter, unsigned bits,
 
 } // namespace
 
+// RFC 3394, sections 2.2 and 2.2.2. The caller supplies a separate output buffer.
+bool AesWrap(bool unwrap, const u8* key, Size keyLength, const u8* input, Size length,
+             u8* output, Size capacity) noexcept
+{
+    if (!key || !input || !output || (keyLength != 16 && keyLength != 24 && keyLength != 32) ||
+        length % 8 || length < (unwrap ? 24u : 16u) || length > 0xFFFFFFF7u ||
+        capacity != (unwrap ? length - 8 : length + 8))
+    {
+        return false;
+    }
+    BCRYPT_KEY_HANDLE handle = nullptr;
+    if (!NtSuccess(BCryptGenerateSymmetricKey(BCRYPT_AES_ECB_ALG_HANDLE, &handle, nullptr, 0,
+                                              const_cast<PUCHAR>(key), static_cast<ULONG>(keyLength), 0)))
+    {
+        return false;
+    }
+    u8 block[16];
+    memset(block, 0xA6, 8);
+    if (unwrap)
+    {
+        memcpy(block, input, 8);
+    }
+    const Size bytes = unwrap ? capacity : length;
+    u8* blocks = unwrap ? output : output + 8;
+    memcpy(blocks, unwrap ? input + 8 : input, bytes);
+    const auto cipher = unwrap ? BCryptDecrypt : BCryptEncrypt;
+    bool ok = true;
+    for (unsigned round = 0; round < 6 && ok; ++round)
+    {
+        for (Size offset = 0; offset < bytes; offset += 8)
+        {
+            const Size index = unwrap ? bytes - offset - 8 : offset;
+            const Size counter = (unwrap ? 5 - round : round) * (bytes / 8) + index / 8 + 1;
+            const auto xorCounter = [&]() {
+                Size t = counter;
+                for (unsigned i = 8; i > 0; --i, t >>= 8)
+                {
+                    block[i - 1] ^= static_cast<u8>(t);
+                }
+            };
+            memcpy(block + 8, blocks + index, 8);
+            if (unwrap)
+            {
+                xorCounter();
+            }
+            ULONG written = 0;
+            if (!NtSuccess(cipher(handle, block, 16, nullptr, nullptr, 0, block, 16, &written, 0)) ||
+                written != 16)
+            {
+                ok = false;
+                break;
+            }
+            if (!unwrap)
+            {
+                xorCounter();
+            }
+            memcpy(blocks + index, block + 8, 8);
+        }
+    }
+    BCryptDestroyKey(handle);
+    if (unwrap)
+    {
+        unsigned difference = 0;
+        for (unsigned i = 0; i < 8; ++i)
+        {
+            difference |= block[i] ^ 0xA6;
+        }
+        ok = ok && difference == 0;
+    }
+    else
+    {
+        memcpy(output, block, 8);
+    }
+    SecureZeroMemory(block, sizeof(block));
+    if (!ok)
+    {
+        SecureZeroMemory(output, capacity);
+    }
+    return ok;
+}
+
 bool AesBlocks(bool decrypt, unsigned counterBits, const u8* key, Size keyLength,
                const u8* iv, Size ivLength, const u8* input, Size length,
                u8* output, Size capacity, Size& written) noexcept
@@ -355,6 +436,11 @@ bool RandomBytes(u8* out, Size count) noexcept
 }
 
 bool Hmac(Hash, const u8*, Size, const u8*, Size, u8*) noexcept
+{
+    return false;
+}
+
+bool AesWrap(bool, const u8*, Size, const u8*, Size, u8*, Size) noexcept
 {
     return false;
 }

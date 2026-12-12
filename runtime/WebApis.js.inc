@@ -84,6 +84,8 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
   const StringPrototypeToLowerCase = uncurryThis(String.prototype.toLowerCase);
   const StringPrototypeLastIndexOf = uncurryThis(String.prototype.lastIndexOf);
   const StringPrototypeStartsWith = uncurryThis(String.prototype.startsWith);
+  const JSONParse = JSON.parse;
+  const isArray = Array.isArray;
   const JSONStringify = JSON.stringify;
   const SymbolIterator = Symbol.iterator;
   // %IteratorPrototype%, the prototype of WebIDL iterator prototypes.
@@ -136,6 +138,7 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
     openCompression,
     compressionStep,
     aesGcm: nativeAesGcm,
+    aesWrap: nativeAesWrap,
     aesBlocks: nativeAesBlocks,
   } = natives;
 
@@ -199,9 +202,9 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
     return value;
   }
 
-  // Interface objects: members enumerable (WebIDL), a @@toStringTag, the
 )FORGEJS",
-R"FORGEJS(  // constants, the global property (writable, configurable, not
+R"FORGEJS(  // Interface objects: members enumerable (WebIDL), a @@toStringTag, the
+  // constants, the global property (writable, configurable, not
   // enumerable). `exposed` false: no global property (Navigator).
   function defineInterface(ctor, name, constants, exposed = true) {
     const proto = ctor.prototype;
@@ -407,9 +410,9 @@ R"FORGEJS(  // constants, the global property (writable, configurable, not
       let quota = null;
       let requested = null;
 
-      if (dictionary !== undefined) {
 )FORGEJS",
-R"FORGEJS(        const quotaValue = dictionary.quota;
+R"FORGEJS(      if (dictionary !== undefined) {
+        const quotaValue = dictionary.quota;
 
         if (quotaValue !== undefined) {
           quota = toDouble(quotaValue, "QuotaExceededError constructor: 'quota'");
@@ -645,9 +648,9 @@ R"FORGEJS(        const quotaValue = dictionary.quota;
   function streamStrategy(strategy, fallback) {
     const options = toDictionary(strategy, 'Queuing strategy');
     const mark = options === undefined ? undefined : options.highWaterMark;
-    const highWaterMark = mark === undefined ? fallback : +mark;
 )FORGEJS",
-R"FORGEJS(    const size = streamCallback(options === undefined ? undefined : options.size, 'size');
+R"FORGEJS(    const highWaterMark = mark === undefined ? fallback : +mark;
+    const size = streamCallback(options === undefined ? undefined : options.size, 'size');
     if (!(highWaterMark >= 0)) {
       throw rangeError('Invalid high water mark.');
     }
@@ -889,10 +892,10 @@ R"FORGEJS(    const size = streamCallback(options === undefined ? undefined : op
             return;
           }
           queuePut(state.queue, { __proto__: null, value: chunk, size });
-          state.total += size;
-        } catch (error) {
 )FORGEJS",
-R"FORGEJS(          endReadable(state, true, error);
+R"FORGEJS(          state.total += size;
+        } catch (error) {
+          endReadable(state, true, error);
           throw error;
         }
       }
@@ -1106,11 +1109,11 @@ R"FORGEJS(          endReadable(state, true, error);
 
   class ReadableByteStreamController {
     constructor() {
-      throw typeError('Illegal constructor.');
+)FORGEJS",
+R"FORGEJS(      throw typeError('Illegal constructor.');
     }
 
-)FORGEJS",
-R"FORGEJS(    get desiredSize() {
+    get desiredSize() {
       const state = WeakMapGet(byteControllers, this);
       if (state === undefined) {
         return notBranded('ReadableByteStreamController', 'desiredSize', this, arguments);
@@ -1331,11 +1334,11 @@ R"FORGEJS(    get desiredSize() {
         }
         return result;
       } catch (error) {
-        releaseReader(reader);
+)FORGEJS",
+R"FORGEJS(        releaseReader(reader);
         throw error;
       }
-)FORGEJS",
-R"FORGEJS(    } finally {
+    } finally {
       pending.resolve(undefined);
       if (state.pending === pending.promise) {
         state.pending = undefined;
@@ -1553,10 +1556,10 @@ R"FORGEJS(    } finally {
       }
 
       const pair = [branch(0), branch(1)];
-      // Errors must reach both branches even when neither has demand.
-      (async () => {
 )FORGEJS",
-R"FORGEJS(        try {
+R"FORGEJS(      // Errors must reach both branches even when neither has demand.
+      (async () => {
+        try {
           await reader.closed.promise;
           if (!reading) {
             finish(false);
@@ -1789,9 +1792,9 @@ R"FORGEJS(        try {
       // Dictionary members inherited from BlobPropertyBag are converted
       // before FilePropertyBag's own members.
       if (isFile) {
-        const value = dictionary === undefined ? undefined : dictionary.lastModified;
 )FORGEJS",
-R"FORGEJS(        lastModified = value === undefined ? DateNow() : toBlobLongLong(value);
+R"FORGEJS(        const value = dictionary === undefined ? undefined : dictionary.lastModified;
+        lastModified = value === undefined ? DateNow() : toBlobLongLong(value);
       }
 
       return { __proto__: null, endings, type, lastModified };
@@ -2038,12 +2041,12 @@ R"FORGEJS(        lastModified = value === undefined ? DateNow() : toBlobLongLon
         const file = WeakMapGet(files, value);
 
         if (file !== undefined) {
-          if (filename === undefined) {
+)FORGEJS",
+R"FORGEJS(          if (filename === undefined) {
             return value;
           }
 
-)FORGEJS",
-R"FORGEJS(          lastModified = file.lastModified;
+          lastModified = file.lastModified;
         }
       } else if (isObject(value)) {
         const result = { __proto__: null, value: undefined };
@@ -2321,11 +2324,11 @@ R"FORGEJS(          lastModified = file.lastModified;
       }
 
       entries() {
-        const list = WeakMapGet(formDataRecords, this);
+)FORGEJS",
+R"FORGEJS(        const list = WeakMapGet(formDataRecords, this);
 
         return list === undefined
-)FORGEJS",
-R"FORGEJS(          ? notBranded('FormData', 'entries', this, arguments)
+          ? notBranded('FormData', 'entries', this, arguments)
           : newFormDataIterator(list, kFormDataEntries);
       }
 
@@ -2574,10 +2577,10 @@ R"FORGEJS(          ? notBranded('FormData', 'entries', this, arguments)
       return state !== undefined ? state.cancelable : notBranded('Event', 'cancelable', this, arguments);
     }
 
-    get returnValue() {
-      const state = eventStateOf(this);
 )FORGEJS",
-R"FORGEJS(      return state !== undefined ? !state.canceled : notBranded('Event', 'returnValue', this, arguments);
+R"FORGEJS(    get returnValue() {
+      const state = eventStateOf(this);
+      return state !== undefined ? !state.canceled : notBranded('Event', 'returnValue', this, arguments);
     }
 
     set returnValue(value) {
@@ -2827,10 +2830,10 @@ R"FORGEJS(      return state !== undefined ? !state.canceled : notBranded('Event
   function listCopy(list, skip) {
     const copy = newList();
 
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] !== skip) {
 )FORGEJS",
-R"FORGEJS(        listAppend(copy, list[i]);
+R"FORGEJS(    for (let i = 0; i < list.length; i++) {
+      if (list[i] !== skip) {
+        listAppend(copy, list[i]);
       }
     }
 
@@ -8322,6 +8325,7 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
     if (name.length === 6 && StringPrototypeToLowerCase(name) === 'pbkdf2') {
       return 'PBKDF2';
     }
+    if (name.length === 6 && StringPrototypeToLowerCase(name) === 'aes-kw') return 'AES-KW';
     if (name.length === 7) {
       const lower = StringPrototypeToLowerCase(name);
       if (lower === 'aes-gcm') return 'AES-GCM';
@@ -8337,7 +8341,7 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
   const hmacJwkNames = ['HS1', 'HS256', 'HS384', 'HS512'];
   const base64UrlOptions = { __proto__: null, alphabet: 'base64url', omitPadding: true };
 
-  function readSecretJwk(jwk) {
+  function readSecretJwk(jwk, internal = false) {
     if (!isObject(jwk) || isBufferSource(jwk)) {
       throw typeError('Expected a JSON Web Key.');
     }
@@ -8351,12 +8355,20 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
       if (!isObject(ops)) {
         throw typeError('Expected iterable key_ops.');
       }
-      for (const item of ops) {
+      function addUsage(item) {
         const usage = `${item}`;
         if (allowed[usage]) {
           throw new DOMException('Duplicate key operation.', 'DataError');
         }
         allowed[usage] = true;
+      }
+      if (internal) {
+        for (let i = 0; i < ops.length; ++i) {
+          if (typeof ops[i] !== 'string') throw typeError('Invalid key operation.');
+          addUsage(ops[i]);
+        }
+      } else {
+        for (const item of ops) addUsage(item);
       }
     }
     const kty = jwk.kty;
@@ -8393,7 +8405,8 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
     let decrypt = false;
     let deriveBits = false;
     let deriveKey = false;
-    let invalidUsage = false;
+    let wrapKey = false;
+    let unwrapKey = false;
     for (const item of usages) {
       const usage = `${item}`;
       if (usage === 'sign') {
@@ -8408,8 +8421,10 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
         deriveKey = true;
       } else if (usage === 'deriveBits') {
         deriveBits = true;
-      } else if (usage === 'wrapKey' || usage === 'unwrapKey') {
-        invalidUsage = true;
+      } else if (usage === 'wrapKey') {
+        wrapKey = true;
+      } else if (usage === 'unwrapKey') {
+        unwrapKey = true;
       } else {
         throw typeError('Invalid key usage.');
       }
@@ -8425,7 +8440,7 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
       if (generating || jwk !== undefined) {
         throw new DOMException('Derivation keys require raw input.', 'NotSupportedError');
       }
-      if (extractable || invalidUsage || sign || verify || encrypt || decrypt || (!deriveKey && !deriveBits)) {
+      if (extractable || wrapKey || unwrapKey || sign || verify || encrypt || decrypt || (!deriveKey && !deriveBits)) {
         throw new DOMException('Expected a non-extractable derivation key.', 'SyntaxError');
       }
       const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
@@ -8437,10 +8452,10 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
       });
       return key;
     }
-    invalidUsage = invalidUsage || deriveKey || deriveBits;
-    if (name === 'AES-GCM' || name === 'AES-CBC' || name === 'AES-CTR') {
-      if (invalidUsage || sign || verify || (!encrypt && !decrypt)) {
-        throw new DOMException('Expected encrypt or decrypt usage.', 'SyntaxError');
+    if (name !== 'HMAC') {
+      if (deriveKey || deriveBits || sign || verify || (!encrypt && !decrypt && !wrapKey && !unwrapKey) ||
+          (name === 'AES-KW' && (encrypt || decrypt))) {
+        throw new DOMException('Invalid AES key usages.', 'SyntaxError');
       }
       let length;
       if (generating) {
@@ -8457,7 +8472,8 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
       const alg = `A${length}${StringPrototypeSlice(name, 4)}`;
       if (jwk !== undefined && ((jwk.use !== undefined && jwk.use !== 'enc') ||
           (jwk.alg !== undefined && jwk.alg !== alg) || (jwk.ext !== undefined && !jwk.ext && extractable) ||
-          (jwk.allowed !== undefined && ((encrypt && !jwk.allowed.encrypt) || (decrypt && !jwk.allowed.decrypt))))) {
+          (jwk.allowed !== undefined && ((encrypt && !jwk.allowed.encrypt) || (decrypt && !jwk.allowed.decrypt) ||
+          (wrapKey && !jwk.allowed.wrapKey) || (unwrapKey && !jwk.allowed.unwrapKey))))) {
         throw new DOMException('Incompatible AES key parameters.', 'DataError');
       }
       if (generating) {
@@ -8468,9 +8484,9 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
       }
       const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
       WeakMapSet(cryptoKeys, key, {
-        __proto__: null, bytes, alg, name, encrypt, decrypt, type: 'secret', extractable: !!extractable,
+        __proto__: null, bytes, alg, name, encrypt, decrypt, wrapKey, unwrapKey, type: 'secret', extractable: !!extractable,
         algorithm: { name, length },
-        usages: ObjectFreeze(aesUsages(encrypt, decrypt)),
+        usages: ObjectFreeze(aesUsages(encrypt, decrypt, wrapKey, unwrapKey)),
       });
       return key;
     }
@@ -8486,7 +8502,7 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
     if (!(length >= 0 && length <= 0xFFFFFFFF)) {
       throw typeError('Invalid HMAC key length.');
     }
-    if (invalidUsage || encrypt || decrypt || (!sign && !verify)) {
+    if (deriveKey || deriveBits || wrapKey || unwrapKey || encrypt || decrypt || (!sign && !verify)) {
       throw new DOMException('Expected sign or verify usage.', 'SyntaxError');
     }
     if (jwk !== undefined) {
@@ -8500,7 +8516,8 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
     }
     if (generating) {
       if (length === 0) {
-        throw new DOMException('HMAC keys must be nonempty.', 'OperationError');
+)FORGEJS",
+R"FORGEJS(        throw new DOMException('HMAC keys must be nonempty.', 'OperationError');
       }
       bytes = generateKeyBytes(MathCeil(length / 8));
       if (bytes === null) {
@@ -8516,8 +8533,7 @@ R"FORGEJS(    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hkd
     }
 
     const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
-)FORGEJS",
-R"FORGEJS(    WeakMapSet(cryptoKeys, key, {
+    WeakMapSet(cryptoKeys, key, {
       __proto__: null, bytes, hash, sign, verify, type: 'secret', extractable: !!extractable,
       algorithm: { name: 'HMAC', hash: { name: digestNames[hash] }, length },
       usages: ObjectFreeze(hmacUsages(sign, verify)),
@@ -8559,7 +8575,7 @@ R"FORGEJS(    WeakMapSet(cryptoKeys, key, {
         const bits = target.length;
         length = bits === undefined ? (id < 2 ? 512 : 1024) : MathTrunc(+bits);
         params.length = length;
-      } else if (type === 'AES-GCM' || type === 'AES-CBC' || type === 'AES-CTR') {
+      } else if (type === 'AES-GCM' || type === 'AES-CBC' || type === 'AES-CTR' || type === 'AES-KW') {
         length = MathTrunc(+target.length);
         if (length !== 128 && length !== 192 && length !== 256) {
           throw new DOMException('Invalid derived AES key length.', 'OperationError');
@@ -8589,18 +8605,39 @@ R"FORGEJS(    WeakMapSet(cryptoKeys, key, {
     return key === undefined ? output : key;
   }
 
-  function aesUsages(encrypt, decrypt) {
-    return encrypt && decrypt ? ['encrypt', 'decrypt'] : [encrypt ? 'encrypt' : 'decrypt'];
+  function aesUsages(encrypt, decrypt, wrapKey, unwrapKey) {
+    const list = [];
+    function append(value) {
+      ObjectDefineProperty(list, list.length, {
+        __proto__: null, value, writable: true, enumerable: true, configurable: true,
+      });
+    }
+    if (encrypt) append('encrypt');
+    if (decrypt) append('decrypt');
+    if (wrapKey) append('wrapKey');
+    if (unwrapKey) append('unwrapKey');
+    return list;
   }
 
   const emptyAad = new Uint8ArrayCtor(0);
 
-  function aesOperation(operation, algorithm, key, data) {
+  function aesOperation(operation, algorithm, key, data, normalizedName) {
     const record = WeakMapGet(cryptoKeys, key);
     if (record === undefined || !isBufferSource(data)) {
       throw typeError('Expected a CryptoKey and a buffer source.');
     }
-    const name = secretAlgorithm(algorithm);
+    const name = normalizedName ?? secretAlgorithm(algorithm);
+    const decrypt = operation === 'decrypt' || operation === 'unwrapKey';
+    if (name === 'AES-KW' && (operation === 'wrapKey' || operation === 'unwrapKey')) {
+      if (record.name !== name || !record[operation]) {
+        throw new DOMException('Incompatible wrapping key.', 'InvalidAccessError');
+      }
+      const result = nativeAesWrap(decrypt, record.bytes, data);
+      if (result === null) {
+        throw new DOMException('AES-KW operation failed.', 'OperationError');
+      }
+      return result;
+    }
     if (name === 'AES-CBC' || name === 'AES-CTR') {
       const ctr = name === 'AES-CTR';
       const vector = ctr ? algorithm.counter : algorithm.iv;
@@ -8617,7 +8654,7 @@ R"FORGEJS(    WeakMapSet(cryptoKeys, key, {
       if (ctr && (!bits || bits > 128)) {
         throw new DOMException('Invalid counter length.', 'OperationError');
       }
-      const result = nativeAesBlocks(operation === 'decrypt', bits, record.bytes, vector, data);
+      const result = nativeAesBlocks(decrypt, bits, record.bytes, vector, data);
       if (result === null) {
         throw new DOMException('AES operation failed.', 'OperationError');
       }
@@ -8642,7 +8679,7 @@ R"FORGEJS(    WeakMapSet(cryptoKeys, key, {
     if (bits < 96 || bits > 128 || bits % 8 !== 0) {
       throw new DOMException('Unsupported AES-GCM tag length.', 'OperationError');
     }
-    const result = nativeAesGcm(operation === 'decrypt', record.bytes, iv,
+    const result = nativeAesGcm(decrypt, record.bytes, iv,
                                 aad === undefined ? emptyAad : aad, data, bits / 8);
     if (result === null) {
       throw new DOMException('AES-GCM operation failed.', 'OperationError');
@@ -8665,18 +8702,50 @@ R"FORGEJS(    WeakMapSet(cryptoKeys, key, {
     const result = operation === 'sign'
       ? nativeHmac(record.hash, record.bytes, data)
       : nativeHmac(record.hash, record.bytes, data, signature);
-    if (result === null) {
+)FORGEJS",
+R"FORGEJS(    if (result === null) {
       throw new DOMException('HMAC failed.', 'OperationError');
     }
     return result;
   }
 
-  function notYetSupported(operation, count, required) {
-    return settleInTask(() => {
-      requireArguments(count, required, `SubtleCrypto.${operation}`);
-      throw new DOMException(`SubtleCrypto.${operation}: no algorithm supports this operation yet ` +
-                             '(Forge Phase 10.6.1).', 'NotSupportedError');
-    });
+  function exportSecret(encoding, key) {
+    const record = WeakMapGet(cryptoKeys, key);
+    if (record === undefined) {
+      throw typeError('Expected a CryptoKey.');
+    }
+    // Web Crypto checks operation support before extractability.
+    if (record.name === 'HKDF' || record.name === 'PBKDF2') {
+      throw new DOMException('Derivation keys cannot be exported.', 'NotSupportedError');
+    }
+    if (!record.extractable) {
+      throw new DOMException('Key is not extractable.', 'InvalidAccessError');
+    }
+    if (encoding === 'jwk') {
+      return {
+        kty: 'oct', alg: record.alg ?? hmacJwkNames[record.hash], ext: true,
+        key_ops: record.alg === undefined ? hmacUsages(record.sign, record.verify)
+                                           : aesUsages(record.encrypt, record.decrypt, record.wrapKey, record.unwrapKey),
+        k: Uint8ArrayToBase64(new Uint8ArrayCtor(record.bytes), base64UrlOptions),
+      };
+    }
+    if (encoding !== 'raw') {
+      throw new DOMException('Unsupported key format.', 'NotSupportedError');
+    }
+    return copyBufferSource(record.bytes);
+  }
+
+  function unwrapJwk(bytes) {
+    try {
+      const decoder = new TextDecoder('utf-8', { __proto__: null, fatal: true });
+      const jwk = JSONParse(decodeStreamChunk(decoder, bytes));
+      if (!isObject(jwk) || isArray(jwk)) throw typeError('Invalid JWK.');
+      ObjectSetPrototypeOf(jwk, null);
+      if (jwk.key_ops !== undefined && !isArray(jwk.key_ops)) throw typeError('Invalid key_ops.');
+      return readSecretJwk(jwk, true);
+    } catch {
+      throw new DOMException('Invalid wrapped JSON Web Key.', 'DataError');
+    }
   }
 
   // A promise-returning operation reports a failed brand check (as every
@@ -8706,8 +8775,7 @@ R"FORGEJS(    WeakMapSet(cryptoKeys, key, {
         // normalize (which can run user code), then copy the bytes.
         if (!isBufferSource(data)) {
           throw typeError('SubtleCrypto.digest: data is not an ArrayBuffer or a view of one.');
-)FORGEJS",
-R"FORGEJS(        }
+        }
 
         const hash = normalizeDigestAlgorithm(algorithm);
         const digest = nativeDigest(hash, data);
@@ -8817,40 +8885,46 @@ R"FORGEJS(        }
       return settleInTask(() => {
         requireArguments(arguments.length, 2, 'SubtleCrypto.exportKey');
         const encoding = `${format}`;
-        const record = WeakMapGet(cryptoKeys, key);
-        if (record === undefined) {
-          throw typeError('Expected a CryptoKey.');
-        }
-        // Web Crypto checks operation support before extractability.
-        if (record.name === 'HKDF' || record.name === 'PBKDF2') {
-          throw new DOMException('Derivation keys cannot be exported.', 'NotSupportedError');
-        }
-        if (!record.extractable) {
-          throw new DOMException('Key is not extractable.', 'InvalidAccessError');
-        }
-        if (encoding === 'jwk') {
-          return {
-            kty: 'oct', alg: record.alg ?? hmacJwkNames[record.hash], ext: true,
-            key_ops: record.alg === undefined ? hmacUsages(record.sign, record.verify)
-                                               : aesUsages(record.encrypt, record.decrypt),
-            k: Uint8ArrayToBase64(new Uint8ArrayCtor(record.bytes), base64UrlOptions),
-          };
-        }
-        if (encoding !== 'raw') {
-          throw new DOMException('Unsupported key format.', 'NotSupportedError');
-        }
-        return copyBufferSource(record.bytes);
+        return exportSecret(encoding, key);
       });
     }
 
     wrapKey(format, key, wrappingKey, wrapAlgorithm) {
-      return this === subtleObject ? notYetSupported('wrapKey', arguments.length, 4)
-        : subtleNotBranded('wrapKey', this, arguments);
+      if (this !== subtleObject) return subtleNotBranded('wrapKey', this, arguments);
+      return settleInTask(() => {
+        requireArguments(arguments.length, 4, 'SubtleCrypto.wrapKey');
+        const encoding = `${format}`;
+        const name = secretAlgorithm(wrapAlgorithm);
+        let data = exportSecret(encoding, key);
+        if (encoding === 'jwk') {
+          // Never invoke inherited toJSON hooks on the private export.
+          ObjectSetPrototypeOf(data, null);
+          ObjectSetPrototypeOf(data.key_ops, null);
+          let json = JSONStringify(data);
+          if (name === 'AES-KW') {
+            while (json.length % 8) json += ' ';
+          }
+          data = utf8Encode(json);
+        }
+        return aesOperation('wrapKey', wrapAlgorithm, wrappingKey, data, name);
+      });
     }
 
     unwrapKey(format, wrappedKey, unwrappingKey, unwrapAlgorithm, unwrappedKeyAlgorithm, extractable, keyUsages) {
-      return this === subtleObject ? notYetSupported('unwrapKey', arguments.length, 7)
-        : subtleNotBranded('unwrapKey', this, arguments);
+      if (this !== subtleObject) return subtleNotBranded('unwrapKey', this, arguments);
+      return settleInTask(() => {
+        requireArguments(arguments.length, 7, 'SubtleCrypto.unwrapKey');
+        const encoding = `${format}`;
+        if (encoding !== 'raw' && encoding !== 'jwk') {
+          throw new DOMException('Unsupported key format.', 'NotSupportedError');
+        }
+)FORGEJS",
+R"FORGEJS(        const bytes = aesOperation('unwrapKey', unwrapAlgorithm, unwrappingKey, wrappedKey);
+        if (encoding === 'jwk') {
+          return makeSecretKey(unwrappedKeyAlgorithm, extractable, keyUsages, undefined, unwrapJwk(bytes));
+        }
+        return makeSecretKey(unwrappedKeyAlgorithm, extractable, keyUsages, bytes);
+      });
     }
   }
 
@@ -8941,8 +9015,7 @@ R"FORGEJS(        }
   const performanceAttributeNames = ['performance', 'crypto'];
 
   for (let i = 0; i < performanceAttributeNames.length; i++) {
-)FORGEJS",
-R"FORGEJS(    const desc = ObjectGetOwnPropertyDescriptor(performanceAttributes, performanceAttributeNames[i]);
+    const desc = ObjectGetOwnPropertyDescriptor(performanceAttributes, performanceAttributeNames[i]);
     ObjectDefineProperty(global, performanceAttributeNames[i], {
       get: desc.get, set: desc.set, enumerable: true, configurable: true,
     });

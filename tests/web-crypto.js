@@ -849,7 +849,7 @@ promise_test("AES-GCM rejects bad parameters and incompatible keys", async () =>
   }
 });
 
-promise_test("the other SubtleCrypto operations are not supported yet", async () => {
+promise_test("key wrapping rejects fake keys, missing arguments and invalid receivers", async () => {
   const key = {};
   const data = new Uint8Array(1);
   const calls = [
@@ -857,7 +857,7 @@ promise_test("the other SubtleCrypto operations are not supported yet", async ()
     ["unwrapKey", ["raw", data, key, "AES-KW", "AES-GCM", false, []], 7],
   ];
   for (const [name, args, required] of calls) {
-    await rejectsWith("NotSupportedError", crypto.subtle[name](...args), name);
+    await rejectsWith("TypeError", crypto.subtle[name](...args), name);
     await rejectsWith("TypeError", crypto.subtle[name](...args.slice(0, required - 1)), `${name} with too few arguments`);
     await rejectsWith("TypeError", SubtleCrypto.prototype[name].call({}, ...args), `${name} brand check`);
   }

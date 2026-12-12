@@ -21,6 +21,10 @@ Run these from the repository root with a local Forge build.
   Compare medians on the same machine. A displayed zero can reflect timer
   resolution.
 
+## AES wrapping interoperability
+
+Run `node tests/manual/aes-wrap-interop.mjs path/to/forge.exe` to check raw AES-KW and AES-GCM JWK wrapping in both directions across all AES key sizes.
+
 ## AES-CBC and AES-CTR interoperability
 
 Run `node tests/manual/aes-cbc-ctr-interop.mjs path/to/forge.exe` from the repository root to compare encryption and decryption with Node.

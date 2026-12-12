@@ -438,6 +438,10 @@ $cases = @(
      Has = @("ctr done:", " 0 failed"); Not = @("CTR FAIL", "Uncaught") },
   @{ Name = "modes (10.6.1)"; File = "web-modes.js"; Exit = 0; MaxSeconds = 30;
      Has = @("modes done:", " 0 failed"); Not = @("MODES FAIL", "Uncaught") },
+  @{ Name = "wrap (10.6.1)"; File = "web-wrap.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("wrap done:", " 0 failed"); Not = @("WRAP FAIL", "Uncaught") },
+  @{ Name = "wrap-modes (10.6.1)"; File = "web-wrap-modes.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("wrap-modes done:", " 0 failed"); Not = @("WRAP-MODES FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");
