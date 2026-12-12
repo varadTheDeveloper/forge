@@ -1603,6 +1603,8 @@
   // ------------------------------------------------------------------
 
   // Object URLs retain a Blob until revocation or realm teardown.
+  let serializeBlob;
+  let deserializeBlob;
   const blobs = new WeakMapCtor();
   const blobUrls = new MapCtor();
 
@@ -1985,18 +1987,12 @@
 
     // These records never change after construction. Sharing them avoids a
     // byte copy and does not retain user properties on the original object.
-    internals.serializeBlob = (value) => {
+    serializeBlob = (value) => {
       const blob = WeakMapGet(blobs, value);
-      if (blob === undefined) return -1;
-      if (writingBlobs === undefined) writingBlobs = newList();
-      const index = writingBlobs.length;
-      listAppend(writingBlobs, { __proto__: null, blob, file: WeakMapGet(files, value) });
-      return index;
+      return blob === undefined ? undefined : { __proto__: null, blob, file: WeakMapGet(files, value) };
     };
 
-    internals.deserializeBlob = (index) => {
-      const entry = readingBlobs?.[index];
-      if (entry === undefined) return null;
+    deserializeBlob = (entry) => {
       const proto = entry.file === undefined ? Blob.prototype : File.prototype;
       const value = createPlatformObject(proto, kPlatformObject);
       WeakMapSet(blobs, value, entry.blob);
@@ -4902,21 +4898,40 @@
   let adoptedPorts = newList();
 
   // Preserve outer state when a getter starts another serialization.
-  let writingBlobs;
-  let readingBlobs;
+  let writingRecords;
+  let readingRecords;
 
-  // StructuredSerializeWithTransfer: { handle, ports, blobs }.
+  internals.serializePlatform = (value) => {
+    const key = WeakMapGet(cryptoKeys, value);
+    const entry = key === undefined ? serializeBlob(value) : { __proto__: null, key: cloneKeyRecord(key) };
+    if (entry === undefined) return -1;
+    if (writingRecords === undefined) writingRecords = newList();
+    const index = writingRecords.length;
+    listAppend(writingRecords, entry);
+    return index;
+  };
+
+  internals.deserializePlatform = (index) => {
+    const entry = readingRecords?.[index];
+    if (entry === undefined) return null;
+    if (entry.key === undefined) return deserializeBlob(entry);
+    const value = createPlatformObject(CryptoKey.prototype, kPlatformObject);
+    WeakMapSet(cryptoKeys, value, entry.key);
+    return value;
+  };
+
+  // StructuredSerializeWithTransfer: { handle, ports, records }.
   function serializeMessage(value, transfer, where) {
-    const savedBlobs = writingBlobs;
-    writingBlobs = undefined;
+    const savedRecords = writingRecords;
+    writingRecords = undefined;
     const saved = transferringPorts;
     transferringPorts = newList();
 
     try {
       const handle = nativeSerialize(value, transfer, where);
-      return { __proto__: null, handle, ports: transferringPorts, blobs: writingBlobs };
+      return { __proto__: null, handle, ports: transferringPorts, records: writingRecords };
     } finally {
-      writingBlobs = savedBlobs;
+      writingRecords = savedRecords;
       transferringPorts = saved;
     }
   }
@@ -4924,8 +4939,8 @@
   // StructuredDeserializeWithTransfer: the value, and the new MessagePorts
   // (in transfer order) in `out.ports`.
   function deserializeMessage(message, where, out) {
-    const savedBlobs = readingBlobs;
-    readingBlobs = message.blobs;
+    const savedRecords = readingRecords;
+    readingRecords = message.records;
     const savedAdopting = adoptingPorts;
     const savedAdopted = adoptedPorts;
     adoptingPorts = message.ports;
@@ -4936,7 +4951,7 @@
       out.ports = adoptedPorts;
       return value;
     } finally {
-      readingBlobs = savedBlobs;
+      readingRecords = savedRecords;
       adoptingPorts = savedAdopting;
       adoptedPorts = savedAdopted;
     }
@@ -8296,6 +8311,25 @@
   // CryptoKey -> its record (made by the key operations of Phase 10.6.1).
   const cryptoKeys = new WeakMapCtor();
 
+  // Share only immutable private key material. Rebuild public views from
+  // internal fields so mutated metadata and getters never enter a message.
+  function cloneKeyRecord(key) {
+    let algorithm;
+    let usages;
+    if (key.hash !== undefined) {
+      algorithm = { name: 'HMAC', hash: { name: digestNames[key.hash] }, length: key.length };
+      usages = hmacUsages(key.sign, key.verify);
+    } else if (key.alg !== undefined) {
+      algorithm = { name: key.name, length: bufferLength(key.bytes) * 8 };
+      usages = aesUsages(key.encrypt, key.decrypt, key.wrapKey, key.unwrapKey);
+    } else {
+      algorithm = { name: key.name };
+      usages = key.deriveKey && key.deriveBits ? ['deriveKey', 'deriveBits']
+                                             : [key.deriveKey ? 'deriveKey' : 'deriveBits'];
+    }
+    return { __proto__: null, ...key, algorithm, usages: ObjectFreeze(usages) };
+  }
+
   class CryptoKey {
     constructor() {
       throw typeError('Illegal constructor.');
@@ -8546,7 +8580,7 @@
 
     const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
     WeakMapSet(cryptoKeys, key, {
-      __proto__: null, bytes, hash, sign, verify, type: 'secret', extractable: !!extractable,
+      __proto__: null, bytes, hash, length, sign, verify, type: 'secret', extractable: !!extractable,
       algorithm: { name: 'HMAC', hash: { name: digestNames[hash] }, length },
       usages: ObjectFreeze(hmacUsages(sign, verify)),
     });

@@ -1023,8 +1023,10 @@ const JSClass kMessagePortClass = {"MessagePort", 0};
 /// The user tag of a MessagePort in a transfer map; its extraData is the
 /// port's index in the serialization's list of ports (WebApis.js keeps the
 /// ports' state, never C++).
-constexpr uint32_t kCloneTagBlob = JS_SCTAG_USER_MIN + 2;
 constexpr uint32_t kTransferTagMessagePort = JS_SCTAG_USER_MIN + 1;
+
+/// Index into the message's private list of serializable platform records.
+constexpr uint32_t kCloneTagPlatform = JS_SCTAG_USER_MIN + 2;
 
 /// What a DataCloneError says, by the engine's error id.
 const char* CloneErrorText(uint32_t errorId)
@@ -1155,7 +1157,7 @@ void ReportCloneError(JSContext* cx, uint32_t errorId, void* closure, const char
     }
 }
 
-/// Private immutable Blob and File records live alongside this message.
+/// Private Blob, File and CryptoKey records live alongside this message.
 /// SpiderMonkey handles graph identity, including repeated references.
 bool WriteClone(JSContext* cx, JSStructuredCloneWriter* w, JS::HandleObject obj,
                 bool* sameProcessScopeRequired, void* closure)
@@ -1167,13 +1169,13 @@ bool WriteClone(JSContext* cx, JSStructuredCloneWriter* w, JS::HandleObject obj,
         JS::RootedValueArray<1> argv(cx);
         argv[0].setObject(*obj);
         JS::RootedValue index(cx);
-        if (!CallProgramInternal(cx, "serializeBlob", argv, &index))
+        if (!CallProgramInternal(cx, "serializePlatform", argv, &index))
         {
             return false;
         }
         if (index.isInt32() && index.toInt32() >= 0)
         {
-            return JS_WriteUint32Pair(w, kCloneTagBlob, static_cast<uint32_t>(index.toInt32()));
+            return JS_WriteUint32Pair(w, kCloneTagPlatform, static_cast<uint32_t>(index.toInt32()));
         }
     }
     return ThrowDataCloneError(cx, "The value", "it contains an object that cannot be cloned (a web "
@@ -1188,18 +1190,18 @@ JSObject* ReadClone(JSContext* cx, JSStructuredCloneReader* r, const JS::CloneDa
     (void)r;
     (void)policy;
     (void)closure;
-    if (tag == kCloneTagBlob && data <= 0x7fffffff)
+    if (tag == kCloneTagPlatform && data <= 0x7fffffff)
     {
         JS::RootedValueArray<1> argv(cx);
         argv[0].setInt32(static_cast<int32_t>(data));
-        JS::RootedValue blob(cx);
-        if (!CallProgramInternal(cx, "deserializeBlob", argv, &blob))
+        JS::RootedValue value(cx);
+        if (!CallProgramInternal(cx, "deserializePlatform", argv, &value))
         {
             return nullptr;
         }
-        if (blob.isObject() && JS::GetClass(&blob.toObject()) == &kPlatformObjectClass)
+        if (value.isObject() && JS::GetClass(&value.toObject()) == &kPlatformObjectClass)
         {
-            return &blob.toObject();
+            return &value.toObject();
         }
     }
     ThrowDataCloneError(cx, "The value", "the serialized data is not valid.");

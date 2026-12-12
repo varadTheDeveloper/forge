@@ -769,7 +769,10 @@ promise_test("HMAC snapshots input and protects internal key material", async ()
   tag.fill(0);
   assert_true(await verify);
   assert_false(await subtle.verify("HMAC", key, new Uint8Array(0), input));
-  assert_throws_dom("DataCloneError", () => structuredClone(key), "key does not serialize");
+  const cloned = structuredClone(key);
+  assert_false(cloned === key);
+  assert_false(cloned.extractable);
+  await rejectsWith("InvalidAccessError", subtle.exportKey("raw", cloned), "cloned key remains private");
   await rejectsWith("TypeError", subtle.sign("HMAC", Object.create(key), input), "inherited key");
   await rejectsWith("TypeError", subtle.sign("HMAC", new Proxy(key, {}), input), "proxied key");
   await rejectsWith("NotSupportedError", subtle.sign("RSA-PSS", key, input), "wrong algorithm");

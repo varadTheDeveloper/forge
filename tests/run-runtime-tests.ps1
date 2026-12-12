@@ -446,6 +446,8 @@ $cases = @(
      Has = @("blob-url done:", " 0 failed"); Not = @("BLOB-URL FAIL", "Uncaught") },
   @{ Name = "blob-clone (10.7)"; File = "web-blob-clone.js"; Exit = 0; MaxSeconds = 30;
      Has = @("blob-clone done:", " 0 failed"); Not = @("BLOB-CLONE FAIL", "Uncaught") },
+  @{ Name = "key-clone (10.6.1)"; File = "web-key-clone.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("key-clone done:", " 0 failed"); Not = @("KEY-CLONE FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

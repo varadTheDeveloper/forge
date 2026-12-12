@@ -40,7 +40,7 @@ counted `atob()` and `btoa()` as one entry; they are two.)
 | `WebAssembly.compileStreaming()` | ❌ No | Needs `Response`; Phase 11 |
 | `WebAssembly.instantiateStreaming()` | ❌ No | Needs `Response`; Phase 11 |
 | `atob()`, `btoa()` | ✅ Yes | Phase 10.1 (forgiving-base64, WebIDL conversions, `InvalidCharacterError`) |
-| `structuredClone()` | 🟡 Partial | Phase 10.4, on the engine's structured clone: every serializable and transferable type Forge has (including `ArrayBuffer` and `MessagePort` transfer), and a `DataCloneError` for web API objects. Gap: a `DOMException` clones as an `Error` (below). WPT: [tests/wpt/coverage.json](tests/wpt/coverage.json) |
+| `structuredClone()` | 🟡 Partial | Phase 10.4, on the engine's structured clone: supports `ArrayBuffer` and `MessagePort` transfer plus cloning of Blob, File and CryptoKey. Unsupported platform objects raise `DataCloneError`. Gap: a `DOMException` clones as an `Error` (below). WPT: [tests/wpt/coverage.json](tests/wpt/coverage.json) |
 | `reportError()` | ✅ Yes | Phase 10.2 |
 | `self` | ✅ Yes | Phase 10.2 |
 | `navigator.userAgent` | ✅ Yes | Phase 10.2: `"Forge"` |
