@@ -332,6 +332,7 @@ $cases = @(
              "webby performance: number true true webby 1", "webby crypto: 4 36 true true",
              "web package mark in the app: from-webby mark 0", "web app mark in a package: from-app mark 0",
              "web package fills an app array: true", "web package digests app bytes: 32",
+             "package upload: package.txt text/plain contents",
              "web package HMAC: true",
              "isolation done");
      Not = @("SHOULD NOT", "[Proxy]") },
@@ -407,6 +408,12 @@ $cases = @(
      Has = @("performance done:", " 0 failed"); Not = @("PERFORMANCE FAIL", "Uncaught") },
   @{ Name = "crypto (10.6)"; File = "web-crypto.js"; Exit = 0; MaxSeconds = 30;
      Has = @("crypto done:", " 0 failed"); Not = @("CRYPTO FAIL", "Uncaught") },
+  @{ Name = "blob (10.7)"; File = "web-blob.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("blob done:", " 0 failed"); Not = @("BLOB FAIL", "Uncaught") },
+  @{ Name = "file (10.7)"; File = "web-file.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("file done:", " 0 failed"); Not = @("FILE FAIL", "Uncaught") },
+  @{ Name = "formdata (10.7)"; File = "web-formdata.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("formdata done:", " 0 failed"); Not = @("FORMDATA FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

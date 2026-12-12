@@ -149,7 +149,10 @@ bool OpAllows(
     X(QuotaExceededError, "QuotaExceededError", None)            \
     X(SubtleCrypto, "SubtleCrypto", None)                        \
     X(CryptoGlobal, "crypto", None)                              \
-    X(PerformanceGlobal, "performance", None)
+    X(PerformanceGlobal, "performance", None)                    \
+    X(Blob, "Blob", None)                                        \
+    X(File, "File", None)                                        \
+    X(FormData, "FormData", None)
 
 enum class Op : uint16_t
 {

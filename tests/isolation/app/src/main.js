@@ -204,6 +204,10 @@ log("web package digests app bytes: " + await webby.digestHere(new Uint8Array([1
 
 log("web package HMAC: " + await webby.authenticate(new Uint8Array([1, 2, 3])));
 
+const packageUpload = webby.upload(new Blob(["contents"], { type: "text/plain" }));
+log("package upload: " + packageUpload.name + " " + packageUpload.type + " " +
+    await new Blob([packageUpload]).text());
+
 // Timers and microtasks belong to the realm that made them.
 let appTimerRan = false;
 const appTimer = setTimeout(() => { appTimerRan = true; }, 20);

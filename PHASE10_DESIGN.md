@@ -21,7 +21,7 @@ an entry is Ã¢Å“â€¦ only when tests cover it).
 | 10.6 | `performance` (`now`, `timeOrigin`, marks, measures, `PerformanceObserver`), `crypto` (`getRandomValues`, `randomUUID`, `subtle.digest`), `QuotaExceededError` | Section 10. `performance.now()` is coarsened to 0.1 ms (Spectre). Randomness and digests on Windows CNG (BCrypt), never a JS implementation. |
 | 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | Section 11 covers HMAC on CNG. AES-GCM is available on Windows. Other AES modes and key derivation remain pending. |
 | 10.6.2 | `SubtleCrypto`: ECDSA, ECDH, RSA (OAEP, PSS, PKCS1 v1.5), Ed25519, X25519; SPKI and PKCS8 keys | On CNG. |
-| 10.7 | `Blob`, `File`, `FormData` | |
+| 10.7 | `Blob`, `File`, `FormData` | In-memory operations in section 12. |
 | 10.8 | Streams (13 interfaces), `TextEncoderStream`, `TextDecoderStream`, `CompressionStream`, `DecompressionStream` | Compression on a vendored zlib-compatible library or Windows' own; chosen when 10.8 starts. |
 
 ## 2. Architecture (decision D27)
@@ -604,3 +604,16 @@ tag after the ciphertext. Authentication failure clears the output and
 rejects with OperationError. Shorter tags and other IV lengths are outside
 this implementation. Keys can be exported as raw bytes or JWK if extractable.
 Key wrapping and unwrapping remain pending.
+
+## 12. Phase 10.7, in-memory files and form entries
+
+Blob snapshots caller-owned byte ranges. A slice shares private storage at
+the correct offset, even when slicing another slice. Public byte reads
+return copies. File adds a name and a modification timestamp. Neither API
+opens a path. FormData holds an ordered list and its iterators observe
+changes to that list. A package can wrap an application Blob as a File via
+private forwarding operations that copy the bytes across compartments.
+
+The runtime tests exercise all three interfaces, including a package
+round trip. Blob URLs, structured cloning, streams and multipart network
+serialization are separate work.

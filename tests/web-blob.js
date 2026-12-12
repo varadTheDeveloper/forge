@@ -83,6 +83,19 @@ test("each arrayBuffer is independent of other buffers and text reads", async ()
   checkBytes(await blob.arrayBuffer(), [97, 98, 99]);
 });
 
+test("nested slices share no writable bytes with readers", async () => {
+  const slice = new Blob(["012345"]).slice(1, 5).slice(1, -1);
+  const bytes = await slice.bytes();
+  bytes.fill(0);
+  equal(await slice.text(), "23", "nested slice");
+  equal(await new Blob([slice, slice]).text(), "2323", "nested parts");
+});
+
+test("UTF-8 replacement and byte order mark", async () => {
+  const blob = new Blob([new Uint8Array([239, 187, 191, 255]), "\ud800"]);
+  equal(await blob.text(), "\ufffd\ufffd", "replacement");
+});
+
 // Keep the event loop alive if a read never settles.
 const timeout = setTimeout(() => {
   throw new Error("BLOB FAIL timed out waiting for reads");

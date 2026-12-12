@@ -121,3 +121,12 @@ crypto = crypto;
 target.addEventListener("x", () => {}, { signal: controller });
 // @ts-expect-error  PromiseRejectionEvent needs its dictionary
 new PromiseRejectionEvent("x");
+
+const upload = new File([new Blob(["hi"]), new Uint8Array(2)], "data.bin", { lastModified: 0 });
+const parts = new FormData();
+parts.append("file", upload);
+parts.set("file", upload.slice(1), "short.bin");
+const uploaded: FormDataEntryValue | null = parts.get("file");
+const uploadBytes: Promise<Uint8Array> = upload.bytes();
+// @ts-expect-error  only Blob and File values accept filename overrides
+parts.append("field", "text", "file.txt");

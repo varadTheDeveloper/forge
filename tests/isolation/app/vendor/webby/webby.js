@@ -203,3 +203,9 @@ export async function authenticate(data) {
   const tag = await crypto.subtle.sign("HMAC", key, data);
   return crypto.subtle.verify("HMAC", key, tag, data);
 }
+
+export function upload(blob) {
+  const form = new FormData();
+  form.append("file", blob, "package.txt");
+  return form.get("file");
+}

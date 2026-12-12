@@ -67,10 +67,10 @@ count 25 entries.
 | Encoding | `TextDecoder` | 🟡 Partial (Phase 10.1): UTF-8, UTF-16LE/BE, all 28 single-byte encodings and x-user-defined; the CJK multi-byte encodings throw a `RangeError` for now |
 | Encoding | `TextDecoderStream`, `TextEncoderStream` | ❌ No (Phase 10.8, with Streams) |
 | URL | `URLSearchParams` | ✅ Yes (Phase 10.5) |
-| URL | `URL` | 🟡 Partial (Phase 10.5): the whole URL Standard parser (IDNA with UTS #46, IPv4, IPv6, opaque hosts, every setter), `URL.parse`, `URL.canParse`, `searchParams`. Gap: `URL.createObjectURL()` and `revokeObjectURL()` need `Blob` (Phase 10.7). WPT: every case of `urltestdata.json`, `setters_tests.json`, `toascii.json` and the IDNA data, and every `url/*.any.js` subtest that needs no document, fetch or FormData ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
+| URL | `URL` | 🟡 Partial (Phase 10.5): the whole URL Standard parser (IDNA with UTS #46, IPv4, IPv6, opaque hosts, every setter), `URL.parse`, `URL.canParse`, `searchParams`. Gap: `URL.createObjectURL()` and `revokeObjectURL()` need a blob URL store. WPT: every case of `urltestdata.json`, `setters_tests.json`, `toascii.json` and the IDNA data, and every `url/*.any.js` subtest that needs no document, fetch or FormData ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
 | URL | `URLPattern` | ✅ Yes (Phase 10.5.2): constructor strings and `URLPatternInit`, base URLs, `test`, `exec`, `hasRegExpGroups`, `ignoreCase`. WPT: every case of `urlpatterntestdata.json` and every non-tentative `urlpattern/` subtest that needs no frame ([tests/wpt/coverage.json](tests/wpt/coverage.json)); the tentative `compareComponent` and `generate` are not implemented |
-| File API | `Blob`, `File` | ❌ No (Phase 10) |
-| XHR | `FormData` | ❌ No (Phase 10) |
+| File API | `Blob`, `File` | 🟡 Partial (10.7). Immutable bytes, slices, text, arrayBuffer, bytes and file metadata. Streaming and structured cloning pending. |
+| XHR | `FormData` | 🟡 Partial (10.7). In-memory entries, File and Blob values, iteration. No DOM or network serialization. |
 | Streams | `ReadableStream` and its readers, controllers and BYOB request, `WritableStream` and its writer and controller, `TransformStream` and its controller, `ByteLengthQueuingStrategy`, `CountQueuingStrategy` (13 in all) | ❌ No (Phase 10) |
 | Compression | `CompressionStream`, `DecompressionStream` | ❌ No (Phase 10) |
 | Web Crypto | `Crypto`, `CryptoKey`, `SubtleCrypto` | 🟡 Partial (Phase 10.6): `Crypto` in full; `SubtleCrypto.digest`; HMAC keys using SHA-1, SHA-256, SHA-384 or SHA-512 on Windows (Phase 10.6.1). AES-GCM supports 96-bit IVs and 96-128-bit tags in 8-bit increments. Other AES modes, key derivation, wrapping and asymmetric algorithms remain pending. WPT: `getRandomValues.any.js`, `randomUUID.https.any.js` and every digest vector of `digest/` ([tests/wpt/coverage.json](tests/wpt/coverage.json)) |
@@ -140,8 +140,8 @@ technical or structural reasons, if the deviation is documented. Forge's:
   code points that needs Punycode is refused (the URL is invalid).
   Punycode costs quadratic time, and DNS allows 63 octets per label, so no
   such host can be resolved anyway.
-- **`blob:` URLs (Phase 10.5).** Until `Blob` and the blob URL store
-  arrive (Phase 10.7), the origin of a `blob:` URL always comes from the
+- **`blob:` URLs (Phase 10.5).** Until the blob URL store
+  arrives, the origin of a `blob:` URL always comes from the
   URL in its path (an `http:` or `https:` one; otherwise `"null"`).
 - **Navigation Timing names (Phase 10.6).** Forge's global is not a
   window, so `performance.measure()` with a Navigation Timing attribute

@@ -129,7 +129,7 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
     timeOrigin: nativeTimeOrigin,
     getRandomValues: nativeGetRandomValues,
     digest: nativeDigest,
-    copyKey,
+    copyBufferSource,
     generateKeyBytes,
     hmac: nativeHmac,
     aesGcm: nativeAesGcm,
@@ -197,9 +197,9 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
 
   // Interface objects: members enumerable (WebIDL), a @@toStringTag, the
   // constants, the global property (writable, configurable, not
-  // enumerable). `exposed` false: no global property (Navigator).
 )FORGEJS",
-R"FORGEJS(  function defineInterface(ctor, name, constants, exposed = true) {
+R"FORGEJS(  // enumerable). `exposed` false: no global property (Navigator).
+  function defineInterface(ctor, name, constants, exposed = true) {
     const proto = ctor.prototype;
     const keys = ObjectGetOwnPropertyNames(proto);
 
@@ -407,9 +407,9 @@ R"FORGEJS(  function defineInterface(ctor, name, constants, exposed = true) {
         const quotaValue = dictionary.quota;
 
         if (quotaValue !== undefined) {
-          quota = toDouble(quotaValue, "QuotaExceededError constructor: 'quota'");
 )FORGEJS",
-R"FORGEJS(        }
+R"FORGEJS(          quota = toDouble(quotaValue, "QuotaExceededError constructor: 'quota'");
+        }
 
         const requestedValue = dictionary.requested;
 
@@ -603,6 +603,753 @@ R"FORGEJS(        }
   defineInterface(TextDecoder, 'TextDecoder', undefined);
 
   // ------------------------------------------------------------------
+  // Blob and File (File API)
+  // ------------------------------------------------------------------
+
+  {
+    const StringPrototypeCharCodeAt = uncurryThis(String.prototype.charCodeAt);
+    const DateNow = Date.now;
+    const MathMax = Math.max;
+    const MathFloor = Math.floor;
+    const NumberIsFinite = Number.isFinite;
+    const BigIntCtor = BigInt;
+    const BigIntAsIntN = BigInt.asIntN;
+    const NumberCtor = Number;
+    const TypedArrayPrototype = ObjectGetPrototypeOf(Uint8ArrayCtor.prototype);
+    const TypedArrayByteLength = uncurryThis(
+      ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, 'byteLength').get);
+    const TypedArrayBuffer = uncurryThis(
+      ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, 'buffer').get);
+    const TypedArrayByteOffset = uncurryThis(
+      ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, 'byteOffset').get);
+    const TypedArraySet = uncurryThis(TypedArrayPrototype.set);
+    const utf8Encoding = encodingForLabel('utf-8');
+
+    // Blob -> { bytes, type }. The bytes are private, immutable by
+    // convention, and never returned directly to script.
+    const blobs = new WeakMapCtor();
+
+    // File -> { name, lastModified }. Every File also has a Blob record.
+    const files = new WeakMapCtor();
+
+    function normalizeBlobType(value) {
+      const type = `${value}`;
+
+      for (let i = 0; i < type.length; i++) {
+)FORGEJS",
+R"FORGEJS(        const code = StringPrototypeCharCodeAt(type, i);
+
+        if (code < 0x20 || code > 0x7e) {
+          return '';
+        }
+      }
+
+      return StringPrototypeToLowerCase(type);
+    }
+
+    // WebIDL long long: truncate, reduce modulo 2^64, then interpret
+    // the result as a signed integer.
+    function toBlobLongLong(value) {
+      const number = +value;
+
+      if (!NumberIsFinite(number) || number === 0) {
+        return 0;
+      }
+
+      return NumberCtor(BigIntAsIntN(64, BigIntCtor(MathTrunc(number))));
+    }
+
+    // WebIDL [Clamp] long long uses round-to-nearest, ties-to-even.
+    // Values beyond the safe integer range are already outside every
+    // byte range representable by this implementation.
+    function blobSliceOffset(value, size) {
+      const number = +value;
+
+      if (number !== number || number <= -size) {
+        return 0;
+      }
+
+      if (number >= size) {
+        return size;
+      }
+
+      const lower = MathFloor(number);
+      const fraction = number - lower;
+      const offset = fraction > 0.5 || (fraction === 0.5 && lower % 2 !== 0)
+        ? lower + 1
+        : lower;
+
+      return offset < 0 ? size + offset : offset;
+    }
+
+    // Forge's Windows native line ending is CRLF. Convert each string
+    // part separately, treating an existing CRLF as a single newline.
+    function nativeBlobEndings(string) {
+      let result = '';
+      let start = 0;
+
+      for (let i = 0; i < string.length; i++) {
+        const code = StringPrototypeCharCodeAt(string, i);
+
+        if (code !== 0x0d && code !== 0x0a) {
+          continue;
+        }
+
+        if (code === 0x0d && StringPrototypeCharCodeAt(string, i + 1) === 0x0a) {
+          i++;
+          continue;
+        }
+
+        result += StringPrototypeSlice(string, start, i) + '\r\n';
+        start = i + 1;
+      }
+
+      return start === 0 ? string : result + StringPrototypeSlice(string, start);
+    }
+
+    // Use explicit allocation and the intrinsic typed-array set operation.
+    // Neither operation consults the source's constructor or @@species.
+    function copyBlobBytes(bytes) {
+      const copy = new Uint8ArrayCtor(TypedArrayByteLength(bytes));
+      TypedArraySet(copy, bytes);
+      return copy;
+    }
+
+    function copyBlobBufferSource(source) {
+      const copy = copyBufferSource(source);
+
+      // The native copy owns precisely the source's visible byte range.
+      return new Uint8ArrayCtor(copy);
+    }
+
+    // A private forwarding operation lets another Forge compartment
+    // recognize a Blob part without consulting its public properties.
+    // Only an independent copy crosses the compartment boundary.
+    members['Blob.copyBytes'] = function () {
+      const state = WeakMapGet(blobs, this);
+      return state === undefined ? undefined : copyBlobBytes(state.bytes);
+    };
+
+    function convertBlobPart(value) {
+      if (isObject(value)) {
+        const state = WeakMapGet(blobs, value);
+
+        if (state !== undefined) {
+          return state.bytes;
+        }
+
+        if (isBufferSource(value)) {
+          return copyBlobBufferSource(value);
+        }
+
+        const result = { __proto__: null, value: undefined };
+        const args = { __proto__: null, length: 0 };
+
+        if (forward('Blob.copyBytes', value, args, result) &&
+            result.value !== undefined) {
+          return copyBlobBufferSource(result.value);
+        }
+      }
+
+      return toUSVString(value);
+    }
+
+    // WebIDL sequence conversion consumes the supplied iterator. The
+    // iterator and its results are user objects, so their prescribed
+    // property accesses may run script.
+    function convertBlobParts(value, where) {
+      if (!isObject(value)) {
+        throw typeError(`${where}: the parts argument is not an iterable object.`);
+      }
+
+      const parts = newList();
+      for (const part of value) {
+        listAppend(parts, convertBlobPart(part));
+      }
+      return parts;
+    }
+
+    function convertBlobOptions(options, where, isFile) {
+      const dictionary = toDictionary(options, where);
+      const rawEndings = dictionary === undefined ? undefined : dictionary.endings;
+      const endings = rawEndings === undefined ? 'transparent' : `${rawEndings}`;
+
+      if (endings !== 'transparent' && endings !== 'native') {
+        throw typeError(`${where}: '${endings}' is not a valid EndingType.`);
+      }
+
+      const rawType = dictionary === undefined ? undefined : dictionary.type;
+      const type = rawType === undefined ? '' : normalizeBlobType(rawType);
+      let lastModified;
+
+      // Dictionary members inherited from BlobPropertyBag are converted
+      // before FilePropertyBag's own members.
+      if (isFile) {
+        const value = dictionary === undefined ? undefined : dictionary.lastModified;
+        lastModified = value === undefined ? DateNow() : toBlobLongLong(value);
+      }
+
+      return { __proto__: null, endings, type, lastModified };
+    }
+
+    function processBlobParts(parts, endings) {
+      let size = 0;
+
+      for (let i = 0; i < parts.length; i++) {
+        let part = parts[i];
+
+        if (typeof part === 'string') {
+          if (endings === 'native') {
+            part = nativeBlobEndings(part);
+          }
+
+          part = utf8Encode(part);
+          parts[i] = part;
+        }
+
+        const length = TypedArrayByteLength(part);
+
+        if (length > 0x1fffffffffffff - size) {
+          throw rangeError('Blob construction: the combined byte length is too large.');
+        }
+
+        size += length;
+      }
+
+      // A single part already owns immutable storage, either a private
+      // encoding, a native snapshot, or another Blob's private bytes.
+      if (parts.length === 1) {
+        return parts[0];
+      }
+
+      const bytes = new Uint8ArrayCtor(size);
+      let offset = 0;
+
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        TypedArraySet(bytes, part, offset);
+        offset += TypedArrayByteLength(part);
+      }
+
+      return bytes;
+    }
+
+    function createBlob(newTarget, fallbackProto, bytes, type) {
+      const self = platformObject(newTarget, fallbackProto);
+      WeakMapSet(blobs, self, { __proto__: null, bytes, type });
+      return self;
+    }
+
+    class Blob {
+      constructor(blobParts = undefined, options = undefined) {
+        const parts = blobParts === undefined
+          ? { __proto__: null, length: 0 }
+          : convertBlobParts(blobParts, 'Blob constructor');
+        const settings = convertBlobOptions(options, 'Blob constructor', false);
+        const bytes = processBlobParts(parts, settings.endings);
+
+        return createBlob(new.target, Blob.prototype, bytes, settings.type);
+      }
+
+      get size() {
+        const state = WeakMapGet(blobs, this);
+
+        return state === undefined
+          ? notBranded('Blob', 'size', this, arguments)
+          : TypedArrayByteLength(state.bytes);
+      }
+
+      get type() {
+        const state = WeakMapGet(blobs, this);
+
+        return state === undefined
+          ? notBranded('Blob', 'type', this, arguments)
+          : state.type;
+      }
+
+      slice(start = 0, end = undefined, contentType = '') {
+        const state = WeakMapGet(blobs, this);
+
+        if (state === undefined) {
+          return notBranded('Blob', 'slice', this, arguments);
+        }
+
+        const size = TypedArrayByteLength(state.bytes);
+        const first = blobSliceOffset(start, size);
+        const last = end === undefined ? size : blobSliceOffset(end, size);
+        const type = normalizeBlobType(contentType);
+        const length = MathMax(last - first, 0);
+        // Slices share private, immutable storage. Respect nested offsets
+        // without consulting Symbol.species or exposing the backing buffer.
+        const bytes = new Uint8ArrayCtor(TypedArrayBuffer(state.bytes),
+                                         TypedArrayByteOffset(state.bytes) + first, length);
+        return createBlob(undefined, Blob.prototype, bytes, type);
+      }
+
+      async text() {
+)FORGEJS",
+R"FORGEJS(        const state = WeakMapGet(blobs, this);
+
+        if (state === undefined) {
+          return notBranded('Blob', 'text', this, arguments);
+        }
+
+        // UTF-8 decode with replacement, removing one leading BOM.
+        const result = nativeDecode(utf8Encoding, undefined, state.bytes, false, true);
+        const text = result[0];
+
+        return text.length !== 0 && text[0] === '\uFEFF'
+          ? StringPrototypeSlice(text, 1)
+          : text;
+      }
+
+      async bytes() {
+        const state = WeakMapGet(blobs, this);
+
+        if (state === undefined) {
+          return notBranded('Blob', 'bytes', this, arguments);
+        }
+
+        return copyBlobBytes(state.bytes);
+      }
+
+      async arrayBuffer() {
+        const state = WeakMapGet(blobs, this);
+
+        if (state === undefined) {
+          return notBranded('Blob', 'arrayBuffer', this, arguments);
+        }
+
+        return TypedArrayBuffer(copyBlobBytes(state.bytes));
+      }
+    }
+
+    defineInterface(Blob, 'Blob', undefined);
+
+    class File extends Blob {
+      constructor(fileBits, fileName, options = undefined) {
+        requireArguments(arguments.length, 2, 'File constructor');
+
+        const parts = convertBlobParts(fileBits, 'File constructor');
+        const name = toUSVString(fileName);
+        const settings = convertBlobOptions(options, 'File constructor', true);
+        const bytes = processBlobParts(parts, settings.endings);
+
+        // A derived constructor may return the platform object directly.
+        // This avoids a second conversion of the already processed parts
+        // and a dynamic lookup of the superclass constructor.
+        const self = createBlob(new.target, File.prototype, bytes, settings.type);
+        WeakMapSet(files, self, {
+          __proto__: null,
+          name,
+          lastModified: settings.lastModified,
+        });
+        return self;
+      }
+
+      get name() {
+        const state = WeakMapGet(files, this);
+
+        return state === undefined
+          ? notBranded('File', 'name', this, arguments)
+          : state.name;
+      }
+
+      get lastModified() {
+        const state = WeakMapGet(files, this);
+
+        return state === undefined
+          ? notBranded('File', 'lastModified', this, arguments)
+          : state.lastModified;
+      }
+    }
+
+    defineInterface(File, 'File', undefined);
+
+    // ------------------------------------------------------------------
+    // FormData (XMLHttpRequest Standard)
+    // ------------------------------------------------------------------
+
+    // FormData -> live list of { name, value }, where value is a USVString
+    // or a File. Entries and the list itself never escape to script.
+    const formDataRecords = new WeakMapCtor();
+
+    // FormData iterator -> { list, index, kind }.
+    const formDataIterators = new WeakMapCtor();
+
+    const kFormDataKeys = 0;
+    const kFormDataValues = 1;
+    const kFormDataEntries = 2;
+
+    // Recognize Blob and File objects from another compartment without
+    // reading public properties. Only a fresh metadata record crosses the
+    // boundary. Blob.copyBytes supplies an independent snapshot if needed.
+    members['Blob.formDataMetadata'] = function () {
+      const blob = WeakMapGet(blobs, this);
+
+      if (blob === undefined) {
+        return undefined;
+      }
+
+      const file = WeakMapGet(files, this);
+
+      return {
+        __proto__: null,
+        type: blob.type,
+        lastModified: file === undefined ? undefined : file.lastModified,
+      };
+    };
+
+    function formDataValue(value, filename, hasFilename, where) {
+      const blob = WeakMapGet(blobs, value);
+      let metadata;
+      let lastModified;
+
+      if (blob !== undefined) {
+        const file = WeakMapGet(files, value);
+
+        if (file !== undefined) {
+          if (filename === undefined) {
+            return value;
+          }
+
+          lastModified = file.lastModified;
+        }
+      } else if (isObject(value)) {
+        const result = { __proto__: null, value: undefined };
+        const args = { __proto__: null, length: 0 };
+
+        if (forward('Blob.formDataMetadata', value, args, result)) {
+          metadata = result.value;
+
+          if (metadata !== undefined) {
+            lastModified = metadata.lastModified;
+
+            if (lastModified !== undefined && filename === undefined) {
+              return value;
+            }
+          }
+        }
+      }
+
+      if (blob === undefined && metadata === undefined) {
+        if (hasFilename) {
+          throw typeError(`${where}: the second argument is not a Blob.`);
+        }
+
+        return toUSVString(value);
+      }
+
+      const name = filename === undefined ? 'blob' : toUSVString(filename);
+      let bytes;
+      let type;
+
+      if (blob !== undefined) {
+        // Local Blob storage is private and immutable. A new File can
+        // share it without copying or invoking the public constructor.
+        bytes = blob.bytes;
+        type = blob.type;
+      } else {
+        const result = { __proto__: null, value: undefined };
+        const args = { __proto__: null, length: 0 };
+
+        if (!forward('Blob.copyBytes', value, args, result) ||
+            result.value === undefined) {
+          throw typeError(`${where}: the Blob's bytes are unavailable.`);
+        }
+
+        bytes = copyBlobBufferSource(result.value);
+        type = metadata.type;
+      }
+
+      const file = createBlob(undefined, File.prototype, bytes, type);
+      WeakMapSet(files, file, {
+        __proto__: null,
+        name,
+        lastModified: lastModified === undefined ? DateNow() : lastModified,
+      });
+      return file;
+    }
+
+    // Complete all observable conversions before modifying the list.
+    // Conversion can itself run script that changes the same FormData.
+    function createFormDataEntry(name, value, filename, count, where) {
+      requireArguments(count, 2, where);
+
+      const key = toUSVString(name);
+      const entryValue = formDataValue(value, filename, count >= 3, where);
+
+      return { __proto__: null, name: key, value: entryValue };
+    }
+
+    function findFormDataEntry(list, name) {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].name === name) {
+          return i;
+        }
+      }
+
+      return -1;
+    }
+
+    // Compact in place so existing iterators retain the live list.
+    // Clear trailing properties to release references to removed Files.
+    function removeFormDataEntries(list, name, start) {
+      let write = start;
+      const length = list.length;
+
+      for (let read = start; read < length; read++) {
+        const entry = list[read];
+
+        if (entry.name !== name) {
+          if (write !== read) {
+            list[write] = entry;
+          }
+
+          write++;
+        }
+      }
+
+      for (let i = write; i < length; i++) {
+        delete list[i];
+      }
+
+      list.length = write;
+    }
+
+    const formDataIteratorPrototype = ObjectCreate(IteratorPrototype);
+
+    function newFormDataIterator(list, kind) {
+      const self = platformObject(undefined, formDataIteratorPrototype);
+
+      WeakMapSet(formDataIterators, self, {
+        __proto__: null,
+        list,
+        index: 0,
+        kind,
+      });
+      return self;
+    }
+
+    const formDataIteratorNext = {
+      next() {
+        const state = WeakMapGet(formDataIterators, this);
+
+        if (state === undefined) {
+          return notBranded('FormData Iterator', 'next', this, arguments);
+        }
+
+        const list = state.list;
+
+        if (list === null || state.index >= list.length) {
+          state.list = null;
+          return { value: undefined, done: true };
+        }
+
+        const entry = list[state.index++];
+        let value;
+
+        if (state.kind === kFormDataKeys) {
+          value = entry.name;
+        } else if (state.kind === kFormDataValues) {
+          value = entry.value;
+        } else {
+          value = [entry.name, entry.value];
+        }
+
+        return { value, done: false };
+      },
+    }.next;
+
+)FORGEJS",
+R"FORGEJS(    members['FormData Iterator.next'] = formDataIteratorNext;
+
+    ObjectDefineProperty(formDataIteratorPrototype, 'next', {
+      __proto__: null,
+      value: formDataIteratorNext,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+
+    ObjectDefineProperty(formDataIteratorPrototype, SymbolToStringTag, {
+      __proto__: null,
+      value: 'FormData Iterator',
+      writable: false,
+      enumerable: false,
+      configurable: true,
+    });
+
+    class FormData {
+      constructor(form = undefined) {
+        // Forge has no HTMLFormElement or DOM-backed entry construction.
+        if (form !== undefined) {
+          throw typeError('FormData constructor: the first argument is not an HTMLFormElement.');
+        }
+
+        const self = platformObject(new.target, FormData.prototype);
+        WeakMapSet(formDataRecords, self, newList());
+        return self;
+      }
+
+      append(name, value, filename = undefined) {
+        const list = WeakMapGet(formDataRecords, this);
+
+        if (list === undefined) {
+          return notBranded('FormData', 'append', this, arguments);
+        }
+
+        const entry = createFormDataEntry(
+          name, value, filename, arguments.length, 'FormData.append');
+
+        listAppend(list, entry);
+      }
+
+      delete(name) {
+        const list = WeakMapGet(formDataRecords, this);
+
+        if (list === undefined) {
+          return notBranded('FormData', 'delete', this, arguments);
+        }
+
+        requireArguments(arguments.length, 1, 'FormData.delete');
+        removeFormDataEntries(list, toUSVString(name), 0);
+      }
+
+      get(name) {
+        const list = WeakMapGet(formDataRecords, this);
+
+        if (list === undefined) {
+          return notBranded('FormData', 'get', this, arguments);
+        }
+
+        requireArguments(arguments.length, 1, 'FormData.get');
+
+        const index = findFormDataEntry(list, toUSVString(name));
+        return index === -1 ? null : list[index].value;
+      }
+
+      getAll(name) {
+        const list = WeakMapGet(formDataRecords, this);
+
+        if (list === undefined) {
+          return notBranded('FormData', 'getAll', this, arguments);
+        }
+
+        requireArguments(arguments.length, 1, 'FormData.getAll');
+
+        const key = toUSVString(name);
+        const values = [];
+
+        for (let i = 0; i < list.length; i++) {
+          const entry = list[i];
+
+          if (entry.name === key) {
+            // Define an own data property directly. Assignment or push
+            // could invoke an indexed setter on Array.prototype.
+            ObjectDefineProperty(values, values.length, {
+              __proto__: null,
+              value: entry.value,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            });
+          }
+        }
+
+        return values;
+      }
+
+      has(name) {
+        const list = WeakMapGet(formDataRecords, this);
+
+        if (list === undefined) {
+          return notBranded('FormData', 'has', this, arguments);
+        }
+
+        requireArguments(arguments.length, 1, 'FormData.has');
+        return findFormDataEntry(list, toUSVString(name)) !== -1;
+      }
+
+      set(name, value, filename = undefined) {
+        const list = WeakMapGet(formDataRecords, this);
+
+        if (list === undefined) {
+          return notBranded('FormData', 'set', this, arguments);
+        }
+
+        const entry = createFormDataEntry(
+          name, value, filename, arguments.length, 'FormData.set');
+        const index = findFormDataEntry(list, entry.name);
+
+        if (index === -1) {
+          listAppend(list, entry);
+          return;
+        }
+
+        list[index] = entry;
+        removeFormDataEntries(list, entry.name, index + 1);
+      }
+
+      entries() {
+        const list = WeakMapGet(formDataRecords, this);
+
+        return list === undefined
+          ? notBranded('FormData', 'entries', this, arguments)
+          : newFormDataIterator(list, kFormDataEntries);
+      }
+
+      keys() {
+        const list = WeakMapGet(formDataRecords, this);
+
+        return list === undefined
+          ? notBranded('FormData', 'keys', this, arguments)
+          : newFormDataIterator(list, kFormDataKeys);
+      }
+
+      values() {
+        const list = WeakMapGet(formDataRecords, this);
+
+        return list === undefined
+          ? notBranded('FormData', 'values', this, arguments)
+          : newFormDataIterator(list, kFormDataValues);
+      }
+
+      forEach(callback, thisArg = undefined) {
+        const list = WeakMapGet(formDataRecords, this);
+
+        if (list === undefined) {
+          return notBranded('FormData', 'forEach', this, arguments);
+        }
+
+        requireArguments(arguments.length, 1, 'FormData.forEach');
+
+        if (typeof callback !== 'function') {
+          throw typeError('FormData.forEach: the callback is not a function.');
+        }
+
+        // Read the current length and entry on every iteration. Changes
+        // made by the callback are visible at the next numeric position.
+        for (let i = 0; i < list.length; i++) {
+          const entry = list[i];
+          ReflectApply(callback, thisArg, [entry.value, entry.name, this]);
+        }
+      }
+    }
+
+    ObjectDefineProperty(FormData.prototype, SymbolIterator, {
+      __proto__: null,
+      value: FormData.prototype.entries,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
+
+    defineInterface(FormData, 'FormData', undefined);
+  }
+
+
+  // ------------------------------------------------------------------
   // atob and btoa (HTML Standard)
   // ------------------------------------------------------------------
 
@@ -648,8 +1395,7 @@ R"FORGEJS(        }
   const kAtTarget = 2;
   const eventPhases = ['NONE', 'CAPTURING_PHASE', 'AT_TARGET', 'BUBBLING_PHASE'];
 
-)FORGEJS",
-R"FORGEJS(  // An event's internal record (never exposed), or undefined if `value` is
+  // An event's internal record (never exposed), or undefined if `value` is
   // not an Event. Set by Event's static block.
   let eventStateOf;
   // An ErrorEvent's [message, filename, lineno, colno, error], or
@@ -674,7 +1420,8 @@ R"FORGEJS(  // An event's internal record (never exposed), or undefined if `valu
                                  : notBranded('Event', 'isTrusted', this, arguments);
     },
   }, 'isTrusted').get;
-  members['Event.isTrusted'] = isTrustedGetter;
+)FORGEJS",
+R"FORGEJS(  members['Event.isTrusted'] = isTrustedGetter;
 
   // Event -> its internal record.
   const eventStates = new WeakMapCtor();
@@ -903,8 +1650,7 @@ R"FORGEJS(  // An event's internal record (never exposed), or undefined if `valu
         return notBranded('CustomEvent', 'initCustomEvent', this, arguments);
       }
 
-)FORGEJS",
-R"FORGEJS(      requireArguments(arguments.length, 1, 'CustomEvent.initCustomEvent');
+      requireArguments(arguments.length, 1, 'CustomEvent.initCustomEvent');
       type = `${type}`;
       bubbles = !!bubbles;
       cancelable = !!cancelable;
@@ -941,7 +1687,8 @@ R"FORGEJS(      requireArguments(arguments.length, 1, 'CustomEvent.initCustomEve
       let message = '';
 
       // ErrorEventInit's own members, in lexicographic order.
-      if (init !== undefined) {
+)FORGEJS",
+R"FORGEJS(      if (init !== undefined) {
         const colnoValue = init.colno;
         colno = colnoValue === undefined ? 0 : toUnsignedLong(colnoValue);
         error = init.error;
@@ -1166,8 +1913,7 @@ R"FORGEJS(      requireArguments(arguments.length, 1, 'CustomEvent.initCustomEve
   // the dispatch goes on.
   function callListener(callback, thisValue, event) {
     try {
-)FORGEJS",
-R"FORGEJS(      if (typeof callback === 'function') {
+      if (typeof callback === 'function') {
         ReflectApply(callback, thisValue, [event]);
       } else {
         const handleEvent = callback.handleEvent;
@@ -1205,7 +1951,8 @@ R"FORGEJS(      if (typeof callback === 'function') {
         continue;
       }
 
-      if (listener.once) {
+)FORGEJS",
+R"FORGEJS(      if (listener.once) {
         removeListener(target, map, listener);
       }
 
@@ -1408,8 +2155,7 @@ R"FORGEJS(      if (typeof callback === 'function') {
         removeListener(target, map, listener);
       }
 
-)FORGEJS",
-R"FORGEJS(      return;
+      return;
     }
 
     if (handler.listener === undefined) {
@@ -1440,7 +2186,8 @@ R"FORGEJS(      return;
   defineInterface(Navigator, 'Navigator', undefined, false);
   // One per realm, frozen: in a package compartment it is shared by every
   // package there, so no package may change it.
-  const navigatorObject = ObjectFreeze(createPlatformObject(Navigator.prototype, kPlatformObject));
+)FORGEJS",
+R"FORGEJS(  const navigatorObject = ObjectFreeze(createPlatformObject(Navigator.prototype, kPlatformObject));
 
   const globalAttributes = {
     get self() {
@@ -1653,8 +2400,7 @@ R"FORGEJS(      return;
       const kept = newList();
 
       for (let i = 0; i < dependents.length; i++) {
-)FORGEJS",
-R"FORGEJS(        const target = linkTarget(dependents[i]);
+        const target = linkTarget(dependents[i]);
 
         if (target !== undefined && !target.aborted) {
           listAppend(kept, dependents[i]);
@@ -1691,7 +2437,8 @@ R"FORGEJS(        const target = linkTarget(dependents[i]);
       __proto__: null,
       length: 1,
       0: () => {
-        const target = linkTarget(link);
+)FORGEJS",
+R"FORGEJS(        const target = linkTarget(link);
 
         if (target !== undefined && !target.aborted) {
           signalAbort(target, foreignSignalReason(signal));
@@ -1925,8 +2672,7 @@ R"FORGEJS(        const target = linkTarget(dependents[i]);
       return state !== undefined ? state.reason : notBranded('AbortSignal', 'reason', this, arguments);
     }
 
-)FORGEJS",
-R"FORGEJS(    throwIfAborted() {
+    throwIfAborted() {
       const state = signalStateOf(this);
 
       if (state === undefined) {
@@ -1957,7 +2703,8 @@ R"FORGEJS(    throwIfAborted() {
   defineInterface(AbortSignal, 'AbortSignal', undefined);
 
   // Hidden members, for the same code in another compartment (signalStatus
-  // and the rest, through `forward`). They never throw.
+)FORGEJS",
+R"FORGEJS(  // and the rest, through `forward`). They never throw.
   members['AbortSignal.~status'] = function () {
     const state = signalStateOf(this);
     return state === undefined ? kNotASignal : state.aborted ? kSignalAborted : kSignalNotAborted;
@@ -2191,8 +2938,7 @@ R"FORGEJS(    throwIfAborted() {
     constructor(type, eventInitDict = undefined) {
       requireArguments(arguments.length, 1, 'MessageEvent constructor');
       super(type, eventInitDict);
-)FORGEJS",
-R"FORGEJS(      const init = toDictionary(eventInitDict, 'MessageEvent constructor');
+      const init = toDictionary(eventInitDict, 'MessageEvent constructor');
       let data = null;
       let lastEventId = '';
       let origin = '';
@@ -2213,7 +2959,8 @@ R"FORGEJS(      const init = toDictionary(eventInitDict, 'MessageEvent construct
         source = toMessageEventSource(init.source, 'MessageEvent constructor');
       }
 
-      this.#data = data;
+)FORGEJS",
+R"FORGEJS(      this.#data = data;
       this.#origin = origin;
       this.#lastEventId = lastEventId;
       this.#source = source;
@@ -2447,8 +3194,7 @@ R"FORGEJS(      const init = toDictionary(eventInitDict, 'MessageEvent construct
   }
 
   // postMessage's second argument: sequence<object> transfer, or
-)FORGEJS",
-R"FORGEJS(  // StructuredSerializeOptions (WebIDL overload resolution: an object with
+  // StructuredSerializeOptions (WebIDL overload resolution: an object with
   // a Symbol.iterator method is a sequence).
   function transferFromArgument(value, where) {
     if (value === undefined || value === null) {
@@ -2481,7 +3227,8 @@ R"FORGEJS(  // StructuredSerializeOptions (WebIDL overload resolution: an object
       }
 
       requireArguments(arguments.length, 1, 'MessagePort.postMessage');
-      const list = transferFromArgument(transfer, 'MessagePort.postMessage');
+)FORGEJS",
+R"FORGEJS(      const list = transferFromArgument(transfer, 'MessagePort.postMessage');
       const target = record.entangled;
       let doomed = false;
 
@@ -2700,8 +3447,7 @@ R"FORGEJS(  // StructuredSerializeOptions (WebIDL overload resolution: an object
       const parts = parseUrlArguments(url, base, arguments.length, 'URL constructor');
       const self = platformObject(new.target, URL.prototype);
 
-)FORGEJS",
-R"FORGEJS(      if (parts === null) {
+      if (parts === null) {
         throw typeError('URL constructor: the string is not a valid URL.');
       }
 
@@ -2730,7 +3476,8 @@ R"FORGEJS(      if (parts === null) {
       }
 
       requireSetterArgument(arguments.length, 'URL.href');
-      const parts = urlSet(record.parts[kHref], kSetHref, toUSVString(value));
+)FORGEJS",
+R"FORGEJS(      const parts = urlSet(record.parts[kHref], kSetHref, toUSVString(value));
 
       if (parts === null) {
         throw typeError('URL.href: the string is not a valid URL.');
@@ -2950,8 +3697,7 @@ R"FORGEJS(      if (parts === null) {
 
     // record<USVString, USVString>: enumerable own keys in order; a later
     // key that converts to the same string replaces the earlier value.
-)FORGEJS",
-R"FORGEJS(    const keys = ReflectOwnKeys(init);
+    const keys = ReflectOwnKeys(init);
     const list = newList();
     const positions = new MapCtor();
 
@@ -2985,7 +3731,8 @@ R"FORGEJS(    const keys = ReflectOwnKeys(init);
     let to = newList();
 
     for (let width = 1; width < count; width *= 2) {
-      for (let start = 0; start < count; start += 2 * width) {
+)FORGEJS",
+R"FORGEJS(      for (let start = 0; start < count; start += 2 * width) {
         const middle = MathMin(start + width, count);
         const end = MathMin(start + 2 * width, count);
         let left = start;
@@ -3234,8 +3981,7 @@ R"FORGEJS(    const keys = ReflectOwnKeys(init);
 
   ObjectDefineProperty(URLSearchParamsIteratorPrototype, 'next', {
     value: {
-)FORGEJS",
-R"FORGEJS(      next() {
+      next() {
         const state = WeakMapGet(iteratorStates, this);
 
         if (state === undefined) {
@@ -3260,7 +4006,8 @@ R"FORGEJS(      next() {
   });
 
   ObjectDefineProperty(URLSearchParamsIteratorPrototype, SymbolToStringTag, {
-    value: 'URLSearchParams Iterator', writable: false, enumerable: false, configurable: true,
+)FORGEJS",
+R"FORGEJS(    value: 'URLSearchParams Iterator', writable: false, enumerable: false, configurable: true,
   });
 
   function searchParamsIterator(self, kind, member, args) {
@@ -3501,8 +4248,7 @@ R"FORGEJS(      next() {
               break;
             }
 
-)FORGEJS",
-R"FORGEJS(            if (StringPrototypeCodePointAt(input, position + 1) !== 0x3F) {
+            if (StringPrototypeCodePointAt(input, position + 1) !== 0x3F) {
               error(regexpStart, index);
               failed = true;
               break;
@@ -3543,7 +4289,8 @@ R"FORGEJS(            if (StringPrototypeCodePointAt(input, position + 1) !== 0x
 
   const kPartFixedText = 0;
   const kPartRegexp = 1;
-  const kPartSegmentWildcard = 2;
+)FORGEJS",
+R"FORGEJS(  const kPartSegmentWildcard = 2;
   const kPartFullWildcard = 3;
 
   const kModifierNone = 0;
@@ -3800,8 +4547,7 @@ R"FORGEJS(            if (StringPrototypeCodePointAt(input, position + 1) !== 0x
       listAppend(names, part.name);
       const regexpValue = part.type === kPartSegmentWildcard ? segmentWildcard
                         : part.type === kPartFullWildcard ? kFullWildcardRegexp : part.value;
-)FORGEJS",
-R"FORGEJS(      const modifier = modifierString(part.modifier);
+      const modifier = modifierString(part.modifier);
 
       if (part.prefix === '' && part.suffix === '') {
         result += part.modifier === kModifierNone || part.modifier === kModifierOptional
@@ -3828,7 +4574,8 @@ R"FORGEJS(      const modifier = modifierString(part.modifier);
   }
 
   function isAsciiDigitString(s) {
-    return s !== '' && RegExpPrototypeExec(kAsciiDigit, s[0]) !== null;
+)FORGEJS",
+R"FORGEJS(    return s !== '' && RegExpPrototypeExec(kAsciiDigit, s[0]) !== null;
   }
 
   function generatePatternString(parts, options) {
@@ -4027,8 +4774,7 @@ R"FORGEJS(      const modifier = modifierString(part.modifier);
           result.pathname = protocolMatchesSpecial ? '/' : '';
         }
 
-)FORGEJS",
-R"FORGEJS(        if ((state === kStateProtocol || state === kStateAuthority || state === kStateUsername ||
+        if ((state === kStateProtocol || state === kStateAuthority || state === kStateUsername ||
              state === kStatePassword || state === kStateHostname || state === kStatePort ||
              state === kStatePathname) && newState === kStateHash && !has('search')) {
           result.search = '';
@@ -4058,7 +4804,8 @@ R"FORGEJS(        if ((state === kStateProtocol || state === kStateAuthority || 
           }
 
           tokenIndex += tokenIncrement;
-          continue;
+)FORGEJS",
+R"FORGEJS(          continue;
         }
 
         if (state === kStateAuthority) {
@@ -4292,8 +5039,7 @@ R"FORGEJS(        if ((state === kStateProtocol || state === kStateAuthority || 
       }
 
       if (!has('protocol') && !has('hostname') && !has('port') && !has('pathname') && !has('search') &&
-)FORGEJS",
-R"FORGEJS(          !has('hash')) {
+          !has('hash')) {
         result.hash = processBaseUrlString(StringPrototypeSlice(baseUrl[kHash], 1), type);
       }
     }
@@ -4322,7 +5068,8 @@ R"FORGEJS(          !has('hash')) {
 
     if (has('port')) {
       result.port = type === 'pattern' ? init.port
-        : canonicalize(kCanonPort, init.port, result.protocol === undefined ? undefined : result.protocol);
+)FORGEJS",
+R"FORGEJS(        : canonicalize(kCanonPort, init.port, result.protocol === undefined ? undefined : result.protocol);
     }
 
     if (has('pathname')) {
@@ -4513,8 +5260,7 @@ R"FORGEJS(          !has('hash')) {
     for (let i = 0; i < kComponentNames.length; i++) {
       const name = kComponentNames[i];
       const value = values[name] === undefined ? '' : values[name];
-)FORGEJS",
-R"FORGEJS(      const match = RegExpPrototypeExec(components[name].regexp, value);
+      const match = RegExpPrototypeExec(components[name].regexp, value);
 
       if (match === null) {
         return null;
@@ -4545,7 +5291,8 @@ R"FORGEJS(      const match = RegExpPrototypeExec(components[name].regexp, value
     constructor(input = undefined, baseURL = undefined, options = undefined) {
       // The overloads: (input, baseURL, options) when the second argument
       // is not a dictionary (undefined, null or an object), else
-      // (input, options).
+)FORGEJS",
+R"FORGEJS(      // (input, options).
       let base;
       let opts;
 
@@ -4748,8 +5495,7 @@ R"FORGEJS(      const match = RegExpPrototypeExec(components[name].regexp, value
       defineData(json, 'entryType', r.entryType);
       defineData(json, 'startTime', r.startTime);
       defineData(json, 'duration', r.duration);
-)FORGEJS",
-R"FORGEJS(      return json;
+      return json;
     }
   }
 
@@ -4776,7 +5522,8 @@ R"FORGEJS(      return json;
     const name = `${markName}`;
     const dictionary = toDictionary(markOptions, where);
     const detailValue = dictionary === undefined ? undefined : dictionary.detail;
-    const startValue = dictionary === undefined ? undefined : dictionary.startTime;
+)FORGEJS",
+R"FORGEJS(    const startValue = dictionary === undefined ? undefined : dictionary.startTime;
     let startTime;
 
     if (startValue !== undefined) {
@@ -5002,8 +5749,7 @@ R"FORGEJS(      return json;
 
   function listIncludes(list, value) {
     for (let i = 0; i < list.length; i++) {
-)FORGEJS",
-R"FORGEJS(      if (list[i] === value) {
+      if (list[i] === value) {
         return true;
       }
     }
@@ -5041,7 +5787,8 @@ R"FORGEJS(      if (list[i] === value) {
         throw typeError('PerformanceObserver constructor: the callback is not a function.');
       }
 
-      const self = platformObject(new.target, PerformanceObserver.prototype);
+)FORGEJS",
+R"FORGEJS(      const self = platformObject(new.target, PerformanceObserver.prototype);
       WeakMapSet(observerStates, self, {
         __proto__: null, callback, buffer: newList(), type: 'undefined', requiresDroppedEntries: false,
       });
@@ -5261,8 +6008,7 @@ R"FORGEJS(      if (list[i] === value) {
         return notBranded('Performance', 'toJSON', this, arguments);
       }
 
-)FORGEJS",
-R"FORGEJS(      const json = {};
+      const json = {};
       defineData(json, 'timeOrigin', nativeTimeOrigin());
       return json;
     }
@@ -5287,7 +6033,8 @@ R"FORGEJS(      const json = {};
       }
 
       requireArguments(arguments.length, 1, 'Performance.getEntriesByName');
-      return filterEntries(userTimingBuffer, `${name}`, type === undefined ? undefined : `${type}`);
+)FORGEJS",
+R"FORGEJS(      return filterEntries(userTimingBuffer, `${name}`, type === undefined ? undefined : `${type}`);
     }
 
     mark(markName, markOptions = undefined) {
@@ -5471,8 +6218,7 @@ R"FORGEJS(      const json = {};
   }
 
   // A promise of this realm, resolved or rejected in a task of its own, as
-)FORGEJS",
-R"FORGEJS(  // the Web Cryptography API resolves its promises.
+  // the Web Cryptography API resolves its promises.
   function settleInTask(work) {
     return new PromiseCtor((resolve, reject) => {
       let outcome;
@@ -5504,7 +6250,8 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
 
     get extractable() {
       const r = WeakMapGet(cryptoKeys, this);
-      return r !== undefined ? r.extractable : notBranded('CryptoKey', 'extractable', this, arguments);
+)FORGEJS",
+R"FORGEJS(      return r !== undefined ? r.extractable : notBranded('CryptoKey', 'extractable', this, arguments);
     }
 
     get algorithm() {
@@ -5616,7 +6363,7 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
     const generating = data === undefined && jwk === undefined;
     let bytes = null;
     if (!generating) {
-      bytes = jwk === undefined ? copyKey(data) : jwk.bytes;
+      bytes = jwk === undefined ? copyBufferSource(data) : jwk.bytes;
     }
     if (secretAlgorithm(algorithm) === 'AES-GCM') {
       if (invalidUsage || sign || verify || (!encrypt && !decrypt)) {
@@ -5692,8 +6439,7 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
 
     if (length % 8 !== 0) {
       const view = new Uint8ArrayCtor(bytes);
-)FORGEJS",
-R"FORGEJS(      view[MathTrunc(length / 8)] &= 0xFF << (8 - length % 8);
+      view[MathTrunc(length / 8)] &= 0xFF << (8 - length % 8);
     }
 
     const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
@@ -5715,7 +6461,8 @@ R"FORGEJS(      view[MathTrunc(length / 8)] &= 0xFF << (8 - length % 8);
     const record = WeakMapGet(cryptoKeys, key);
     if (record === undefined || !isBufferSource(data)) {
       throw typeError('Expected a CryptoKey and a buffer source.');
-    }
+)FORGEJS",
+R"FORGEJS(    }
     if (secretAlgorithm(algorithm) !== 'AES-GCM') {
       throw new DOMException('Unsupported cipher.', 'NotSupportedError');
     }
@@ -5908,8 +6655,7 @@ R"FORGEJS(      view[MathTrunc(length / 8)] &= 0xFF << (8 - length % 8);
         }
         if (encoding === 'jwk') {
           return {
-)FORGEJS",
-R"FORGEJS(            kty: 'oct', alg: record.alg ?? hmacJwkNames[record.hash], ext: true,
+            kty: 'oct', alg: record.alg ?? hmacJwkNames[record.hash], ext: true,
             key_ops: record.alg === undefined ? hmacUsages(record.sign, record.verify)
                                                : aesUsages(record.encrypt, record.decrypt),
             k: Uint8ArrayToBase64(new Uint8ArrayCtor(record.bytes), base64UrlOptions),
@@ -5918,7 +6664,7 @@ R"FORGEJS(            kty: 'oct', alg: record.alg ?? hmacJwkNames[record.hash], 
         if (encoding !== 'raw') {
           throw new DOMException('Unsupported key format.', 'NotSupportedError');
         }
-        return copyKey(record.bytes);
+        return copyBufferSource(record.bytes);
       });
     }
 
@@ -5928,7 +6674,8 @@ R"FORGEJS(            kty: 'oct', alg: record.alg ?? hmacJwkNames[record.hash], 
     }
 
     unwrapKey(format, wrappedKey, unwrappingKey, unwrapAlgorithm, unwrappedKeyAlgorithm, extractable, keyUsages) {
-      return this === subtleObject ? notYetSupported('unwrapKey', arguments.length, 7)
+)FORGEJS",
+R"FORGEJS(      return this === subtleObject ? notYetSupported('unwrapKey', arguments.length, 7)
         : subtleNotBranded('unwrapKey', this, arguments);
     }
   }

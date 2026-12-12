@@ -867,6 +867,62 @@ declare global {
   type ForgeIntegerArray = Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array |
     Int32Array | Uint32Array | BigInt64Array | BigUint64Array;
 
+  type BlobPart = ForgeBufferSource | Blob | string;
+  type EndingType = "transparent" | "native";
+
+  interface BlobPropertyBag {
+    type?: string;
+    endings?: EndingType;
+  }
+
+  /** An immutable sequence of bytes (Phase 10.7). */
+  class Blob {
+    constructor(blobParts?: Iterable<BlobPart>, options?: BlobPropertyBag);
+    /** The number of bytes. */
+    readonly size: number;
+    /** The MIME type in lower case, or an empty string. */
+    readonly type: string;
+    slice(start?: number, end?: number, contentType?: string): Blob;
+    /** Decodes the bytes as UTF-8. */
+    text(): Promise<string>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    bytes(): Promise<Uint8Array>;
+  }
+
+  interface FilePropertyBag extends BlobPropertyBag {
+    /** Milliseconds since the Unix epoch. Defaults to the current time. */
+    lastModified?: number;
+  }
+
+  /** A Blob with a file name and a last modification time (Phase 10.7). */
+  class File extends Blob {
+    constructor(fileBits: Iterable<BlobPart>, fileName: string, options?: FilePropertyBag);
+    readonly name: string;
+    /** Milliseconds since the Unix epoch. */
+    readonly lastModified: number;
+  }
+
+  type FormDataEntryValue = File | string;
+
+  /** An ordered list of name-value pairs. Names may repeat (Phase 10.7). */
+  class FormData {
+    constructor();
+    append(name: string, value: string | Blob): void;
+    append(name: string, value: Blob, filename?: string): void;
+    delete(name: string): void;
+    get(name: string): FormDataEntryValue | null;
+    getAll(name: string): FormDataEntryValue[];
+    has(name: string): boolean;
+    set(name: string, value: string | Blob): void;
+    set(name: string, value: Blob, filename?: string): void;
+    forEach(callback: (value: FormDataEntryValue, key: string, parent: FormData) => void,
+            thisArg?: any): void;
+    entries(): IterableIterator<[string, FormDataEntryValue]>;
+    keys(): IterableIterator<string>;
+    values(): IterableIterator<FormDataEntryValue>;
+    [Symbol.iterator](): IterableIterator<[string, FormDataEntryValue]>;
+  }
+
   /** A Web Crypto key. Raw and JWK HMAC and AES-GCM keys are supported on Windows. */
   class CryptoKey {
     private constructor();

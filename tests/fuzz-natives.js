@@ -347,6 +347,8 @@ const WEB = ["atob", "btoa", "TextEncoder.encode", "TextEncoder.encodeInto", "Te
              "Performance.clearMeasures", "Performance.getEntriesByName", "new PerformanceMark",
              "new PerformanceObserver", "PerformanceObserver.observe", "PerformanceObserver.takeRecords",
              "Crypto.getRandomValues", "Crypto.randomUUID", "SubtleCrypto.digest", "SubtleCrypto.importKey",
+             "SubtleCrypto.encrypt", "SubtleCrypto.decrypt", "new Blob", "new File", "Blob.slice",
+             "FormData.append", "FormData.set", "FormData.get", "FormData.getAll", "FormData.has", "FormData.delete",
              "SubtleCrypto.exportKey", "SubtleCrypto.generateKey", "SubtleCrypto.sign", "SubtleCrypto.verify",
              "new QuotaExceededError"];
 natives.push({ name: "atob", fn: atob, self: globalThis });
@@ -458,6 +460,18 @@ const MAY_RUN_SCRIPT = new Set(["print", "setTimeout", "setInterval", "clearTime
 const OUTPUT = (name) => name.startsWith("console.") || name === "print" ||
                          name.startsWith("Forge.stdout") || name.startsWith("Forge.stderr");
 const TWO_PATHS = new Set(["renameSync", "rename", "copyFileSync", "copyFile"]);
+// Phase 10.7: include both conversion paths and Promise-returning reads.
+natives.push({ name: "new Blob", fn(...a) { return new Blob(...a); } });
+natives.push({ name: "new File", fn(...a) { return new File(...a); } });
+const webBlob = new Blob(["sample"]);
+for (const method of ["slice", "text", "bytes", "arrayBuffer"]) {
+  natives.push({ name: `Blob.${method}`, fn: Blob.prototype[method], self: webBlob });
+}
+const webForm = new FormData();
+for (const method of ["append", "set", "get", "getAll", "has", "delete", "entries", "keys", "values"]) {
+  natives.push({ name: `FormData.${method}`, fn: FormData.prototype[method], self: webForm });
+}
+
 const WITH_DATA = new Set(["writeFileSync", "writeFile", "appendFileSync", "appendFile"]);
 const WITH_OPTIONS = new Set(["readdirSync", "readdir", "mkdirSync", "mkdir", "rmSync", "rm"]);
 const WITH_ENCODING = new Set(["readFileSync", "readFile"]);
@@ -678,7 +692,9 @@ if (natives.length < 59) {
 
 // The natives that return a promise (and so must never throw).
 function returnsPromise(name) {
-  return (name.startsWith("fs.") && !name.endsWith("Sync")) || name.startsWith("SubtleCrypto.");
+  return (name.startsWith("fs.") && !name.endsWith("Sync")) ||
+         name.startsWith("SubtleCrypto.") || name === "Blob.text" ||
+         name === "Blob.bytes" || name === "Blob.arrayBuffer";
 }
 
 for (let i = 0; i < totalCalls; i++) {

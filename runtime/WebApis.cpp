@@ -91,6 +91,10 @@ const char* const kWebApiGlobalNames[] = {
     "SubtleCrypto",
     "crypto",
     "performance",
+    // Phase 10.7
+    "Blob",
+    "File",
+    "FormData",
 };
 
 const forge::core::Size kWebApiGlobalCount = sizeof(kWebApiGlobalNames) / sizeof(kWebApiGlobalNames[0]);
@@ -1981,7 +1985,7 @@ bool NativeDigest(JSContext* cx, unsigned argc, JS::Value* vp)
 
 // Snapshot the exact view range without consulting user-defined getters.
 // Reacquire the source after allocation because the GC can move it.
-bool NativeCopyKey(JSContext* cx, unsigned argc, JS::Value* vp)
+bool NativeCopyBufferSource(JSContext* cx, unsigned argc, JS::Value* vp)
 {
     JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
     const u8* data = nullptr;
@@ -1990,7 +1994,7 @@ bool NativeCopyKey(JSContext* cx, unsigned argc, JS::Value* vp)
     if (argc != 1 || !args[0].isObject() ||
         !BufferSourceBytes(&args[0].toObject(), &data, &length))
     {
-        return Misuse(cx, "copyKey");
+        return Misuse(cx, "copyBufferSource");
     }
 
     JS::RootedObject buffer(cx, JS::NewArrayBuffer(cx, length));
@@ -2006,7 +2010,7 @@ bool NativeCopyKey(JSContext* cx, unsigned argc, JS::Value* vp)
         bool shared = false;
         if (!BufferSourceBytes(&args[0].toObject(), &data, &current) || current != length)
         {
-            return Misuse(cx, "copyKey");
+            return Misuse(cx, "copyBufferSource");
         }
 
         memcpy(JS::GetArrayBufferData(buffer, &shared, nogc), data, length);
@@ -2193,7 +2197,7 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("timeOrigin", NativeTimeOrigin, 0, 0),
     JS_FN("getRandomValues", NativeGetRandomValues, 1, 0),
     JS_FN("digest", NativeDigest, 2, 0),
-    JS_FN("copyKey", NativeCopyKey, 1, 0),
+    JS_FN("copyBufferSource", NativeCopyBufferSource, 1, 0),
     JS_FN("generateKeyBytes", NativeGenerateKeyBytes, 1, 0),
     JS_FN("aesGcm", NativeAesGcm, 6, 0),
     JS_FN("hmac", NativeHmac, 3, 0),
