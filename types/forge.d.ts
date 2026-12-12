@@ -921,6 +921,8 @@ declare global {
   }
 
   class ReadableStream<T = unknown> {
+    static from<T>(iterable: Iterable<T | PromiseLike<T>> | AsyncIterable<T>): ReadableStream<T>;
+    tee(): [ReadableStream<T>, ReadableStream<T>];
     constructor(source?: UnderlyingSource<T>, strategy?: QueuingStrategy<T>);
     readonly locked: boolean;
     cancel(reason?: unknown): Promise<void>;

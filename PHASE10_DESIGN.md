@@ -629,3 +629,16 @@ and preserves any unread chunks for the next reader.
 Blob.stream() supplies independent chunks up to 64 KiB from private storage.
 It currently supports default readers only. BYOB requires byte controllers.
 The standalone readable-stream suite runs under both Node and Forge.
+
+### Writable, transform and text streams
+
+A writable holds queued and active chunks in its size accounting. It runs
+one sink write at a time. Aborting signals the sink controller and waits
+for active writes. Transform streams release backpressure when the
+readable side pulls. A decoder retains incomplete byte sequences, and
+an encoder holds a trailing high surrogate until the next nonempty chunk.
+
+Pipes lock both sides, forward errors and support AbortSignal and the three
+prevention options. Tee shares default chunks between two branch queues.
+The source receives both cancellation reasons in branch order. The from
+factory consumes synchronous and asynchronous iterators on demand.

@@ -1027,6 +1027,152 @@
       return cancelReadable(state, reason);
     }
 
+    static from(iterable) {
+      if (iterable === undefined || iterable === null) {
+        throw typeError('Expected an iterable.');
+      }
+      let method = iterable[asyncIteratorSymbol];
+      const sync = method === undefined || method === null;
+      if (sync) {
+        method = iterable[SymbolIterator];
+      }
+      const iterator = ReflectApply(method, iterable, []);
+      if (!isObject(iterator)) {
+        throw typeError('Expected an iterator.');
+      }
+      const next = iterator.next;
+      let active = true;
+      return new ReadableStream({
+        __proto__: null,
+        async pull(controller) {
+          const step = ReflectApply(next, iterator, []);
+          const result = sync ? step : await step;
+          if (!isObject(result)) {
+            throw typeError('Expected an iterator result.');
+          }
+          const done = !!result.done;
+          const value = sync ? await result.value : done ? undefined : result.value;
+          if (!active) {
+            return;
+          }
+          if (done) {
+            active = false;
+            closeReadable(controller);
+          } else {
+            enqueueReadable(controller, value);
+          }
+        },
+        async cancel(reason) {
+          active = false;
+          const finish = iterator.return;
+          if (finish !== undefined && finish !== null) {
+            const step = ReflectApply(finish, iterator, [reason]);
+            const result = sync ? step : await step;
+            if (!isObject(result)) {
+              throw typeError('Expected an iterator result.');
+            }
+            if (sync) {
+              await result.value;
+            }
+          }
+        },
+      }, { __proto__: null, highWaterMark: 0 });
+    }
+
+    tee() {
+      if (WeakMapGet(readableStates, this) === undefined) {
+        return notBranded('ReadableStream', 'tee', this, arguments);
+      }
+      const reader = WeakMapGet(defaultReaders, new ReadableStreamDefaultReader(this));
+      const cancelled = [false, false];
+      const reasons = [undefined, undefined];
+      const branches = [undefined, undefined];
+      const completion = streamPromise();
+      let reading = false;
+      let again = false;
+      let ended = false;
+
+      function finish(failed, reason) {
+        if (ended) {
+          return;
+        }
+        ended = true;
+        for (let i = 0; i < 2; i++) {
+          if (!cancelled[i]) {
+            if (failed) {
+              endReadable(WeakMapGet(defaultControllers, branches[i]), true, reason);
+            } else {
+              closeReadable(branches[i]);
+            }
+          }
+        }
+        completion.resolve(undefined);
+      }
+
+      async function pull() {
+        if (reading) {
+          again = true;
+          return;
+        }
+        reading = true;
+        try {
+          do {
+            again = false;
+            const result = await readChunk(reader);
+            if (ended) {
+              return;
+            }
+            if (result.done) {
+              finish(false);
+              return;
+            }
+            // Both default branches receive the very same chunk.
+            again = false;
+            for (let i = 0; i < 2; i++) {
+              if (!cancelled[i]) {
+                enqueueReadable(branches[i], result.value);
+              }
+            }
+          } while (again && !ended);
+        } catch (error) {
+          finish(true, error);
+        } finally {
+          reading = false;
+        }
+      }
+
+      function branch(index) {
+        return new ReadableStream({
+          __proto__: null,
+          start(controller) { branches[index] = controller; },
+          pull,
+          cancel(reason) {
+            cancelled[index] = true;
+            reasons[index] = reason;
+            if (cancelled[1 - index]) {
+              ended = true;
+              completion.resolve(cancelReadable(reader.stream, reasons));
+            }
+            return completion.promise;
+          },
+        });
+      }
+
+      const pair = [branch(0), branch(1)];
+      // Errors must reach both branches even when neither has demand.
+      (async () => {
+        try {
+          await reader.closed.promise;
+          if (!reading) {
+            finish(false);
+          }
+        } catch (error) {
+          finish(true, error);
+        }
+      })();
+      return pair;
+    }
+
     async pipeTo(destination, options = undefined) {
       return beginPipe(this, destination, options);
     }

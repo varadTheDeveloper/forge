@@ -422,6 +422,8 @@ $cases = @(
      Has = @("transform stream done:", " 0 failed"); Not = @("TRANSFORM STREAM FAIL", "Uncaught") },
   @{ Name = "pipe (10.8)"; File = "web-pipe.js"; Exit = 0; MaxSeconds = 30;
      Has = @("pipe done:", " 0 failed"); Not = @("PIPE FAIL", "Uncaught") },
+  @{ Name = "tee (10.8)"; File = "web-tee.js"; Exit = 0; MaxSeconds = 30;
+     Has = @("tee done:", " 0 failed"); Not = @("TEE FAIL", "Uncaught") },
   @{ Name = "web uncaught (10.1)"; File = "web-uncaught.js"; Exit = 1;
      Has = @("before", "web-uncaught.js:6:", "InvalidCharacterError: atob: the string is not correctly encoded base64.",
              "thrower@");

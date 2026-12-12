@@ -149,3 +149,6 @@ byteWriter.write("hello");
 
 const decodedUpload: ReadableStream<string> = upload.stream().pipeThrough(new TextDecoderStream());
 const encodeAgain: Promise<void> = decodedUpload.pipeThrough(new TextEncoderStream()).pipeTo(byteSink);
+
+const [firstCopy, secondCopy] = ReadableStream.from([1, 2, 3]).tee();
+const firstNumber: Promise<ReadableStreamReadResult<number>> = firstCopy.getReader().read();
