@@ -867,7 +867,7 @@ declare global {
   type ForgeIntegerArray = Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array |
     Int32Array | Uint32Array | BigInt64Array | BigUint64Array;
 
-  /** A Web Crypto key. Raw and JWK HMAC keys are supported on Windows. */
+  /** A Web Crypto key. Raw and JWK HMAC and AES-GCM keys are supported on Windows. */
   class CryptoKey {
     private constructor();
     readonly type: "secret" | "private" | "public";
@@ -879,7 +879,7 @@ declare global {
   /**
    * The Web Cryptography API's SubtleCrypto (Phase 10.6): `digest` with
    * SHA-1, SHA-256, SHA-384 and SHA-512, plus HMAC generation, raw/JWK import, export, sign
-   * and verify on Windows. The remaining operations reject with a
+   * and verify, plus AES-GCM encrypt and decrypt on Windows. The remaining operations reject with a
    * NotSupportedError until Phase 10.6.1 and 10.6.2.
    */
   class SubtleCrypto {

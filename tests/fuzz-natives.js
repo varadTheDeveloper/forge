@@ -445,7 +445,7 @@ for (const method of ["observe", "takeRecords"]) {
 for (const method of ["getRandomValues", "randomUUID"]) {
   natives.push({ name: `Crypto.${method}`, fn: Crypto.prototype[method], self: crypto });
 }
-for (const method of ["digest", "importKey", "exportKey", "generateKey", "sign", "verify"]) {
+for (const method of ["digest", "importKey", "exportKey", "generateKey", "sign", "verify", "encrypt", "decrypt"]) {
   natives.push({ name: `SubtleCrypto.${method}`, fn: SubtleCrypto.prototype[method], self: crypto.subtle });
 }
 natives.push({ name: "new QuotaExceededError", fn(...a) { return new QuotaExceededError(...a); }, self: undefined });
@@ -471,12 +471,25 @@ const hmacKey = await crypto.subtle.importKey("raw", new Uint8Array([1, 2, 3]),
 const hmacMessage = new Uint8Array([3, 4, 5]);
 const hmacTag = await crypto.subtle.sign("HMAC", hmacKey, hmacMessage);
 
+const aesKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 128 },
+  false, ["encrypt", "decrypt"]);
+const aesParams = { name: "AES-GCM", iv: new Uint8Array(12) };
+const aesCiphertext = await crypto.subtle.encrypt(aesParams, aesKey, hmacMessage);
+let aesCounter = 0;
+
 function cryptoArguments(name) {
   const data = pick([hmacMessage, new Uint8Array(0), new DataView(hmacTag, 1, 3), anyValue(true)]);
   const hash = pick(["SHA-1", "SHA-256", "SHA-384", "SHA-512", "unknown"]);
   const algorithm = { name: "HMAC", hash };
   const usages = pick([["sign"], ["verify"], ["sign", "verify"], [], ["encrypt"]]);
   switch (name) {
+    case "SubtleCrypto.encrypt": {
+      const iv = new Uint8Array(12);
+      new DataView(iv.buffer).setUint32(8, ++aesCounter);
+      return [{ name: "AES-GCM", iv, tagLength: pick([96, 128, 100]) }, aesKey, data];
+    }
+    case "SubtleCrypto.decrypt":
+      return [aesParams, aesKey, pick([aesCiphertext, data])];
     case "SubtleCrypto.digest":
       return [hash, data];
     case "SubtleCrypto.generateKey":

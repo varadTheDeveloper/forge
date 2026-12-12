@@ -102,6 +102,29 @@ void TestHmac()
     Check(!Hmac(Hash::Sha256, nullptr, 1, message, 8, tag), "missing HMAC key is refused");
 }
 
+void TestAesGcm()
+{
+    // GCM known answers for an all-zero AES-128 key and 96-bit nonce.
+    const u8 key[16] = {};
+    const u8 iv[12] = {};
+    const u8 plain[16] = {};
+    u8 sealed[32] = {};
+    u8 opened[16] = {};
+    Check(AesGcm(false, key, 16, iv, 12, nullptr, 0, nullptr, 0, 16, sealed, 16) &&
+          Hex(sealed, 16, "58e2fccefa7e3061367f1d57a4e7455a"), "GCM empty message");
+    Check(AesGcm(true, key, 16, iv, 12, nullptr, 0, sealed, 16, 16, nullptr, 0), "GCM empty open");
+    Check(AesGcm(false, key, 16, iv, 12, nullptr, 0, plain, 16, 16, sealed, 32) &&
+          Hex(sealed, 32, "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf"),
+          "GCM one block");
+    Check(AesGcm(true, key, 16, iv, 12, nullptr, 0, sealed, 32, 16, opened, 16) &&
+          !std::memcmp(opened, plain, 16), "GCM open");
+    sealed[31] ^= 1;
+    std::memset(opened, 1, 16);
+    Check(!AesGcm(true, key, 16, iv, 12, nullptr, 0, sealed, 32, 16, opened, 16) &&
+          !std::memcmp(opened, plain, 16), "GCM failed authentication clears output");
+    Check(!AesGcm(false, key, 16, iv, 12, nullptr, 0, plain, 16, 16, sealed, 31), "GCM short output");
+}
+
 void TestDigests()
 {
     struct Case
@@ -142,6 +165,7 @@ int main()
     TestRandom();
 
 #if defined(_WIN32)
+    TestAesGcm();
     TestDigests();
     TestHmac();
 #else

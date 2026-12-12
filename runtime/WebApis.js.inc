@@ -132,6 +132,7 @@ R"FORGEJS(// Forge's web-standard APIs, the WebIDL layer (Phase 10, PHASE10_DESI
     copyKey,
     generateKeyBytes,
     hmac: nativeHmac,
+    aesGcm: nativeAesGcm,
   } = natives;
 
   // makeError kinds. The stack of an error made by makeError starts at the
@@ -5521,21 +5522,25 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
 
   const digestNames = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
 
-  function requireHmac(algorithm) {
+  function secretAlgorithm(algorithm) {
     const value = isObject(algorithm) ? algorithm.name : algorithm;
     if (value === undefined) {
-      throw typeError('HMAC requires an algorithm name.');
+      throw typeError('Expected an algorithm name.');
     }
     const name = `${value}`;
-    if (name.length !== 4 || StringPrototypeToLowerCase(name) !== 'hmac') {
-      throw new DOMException('Unsupported algorithm.', 'NotSupportedError');
+    if (name.length === 7 && StringPrototypeToLowerCase(name) === 'aes-gcm') {
+      return 'AES-GCM';
     }
+    if (name.length === 4 && StringPrototypeToLowerCase(name) === 'hmac') {
+      return 'HMAC';
+    }
+    throw new DOMException('Unsupported algorithm.', 'NotSupportedError');
   }
 
   const hmacJwkNames = ['HS1', 'HS256', 'HS384', 'HS512'];
   const base64UrlOptions = { __proto__: null, alphabet: 'base64url', omitPadding: true };
 
-  function readHmacJwk(jwk) {
+  function readSecretJwk(jwk) {
     if (!isObject(jwk) || isBufferSource(jwk)) {
       throw typeError('Expected a JSON Web Key.');
     }
@@ -5559,9 +5564,8 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
     }
     const kty = jwk.kty;
     const use = jwk.use;
-    if (kty !== 'oct' || typeof encoded !== 'string' || encoded.length === 0 ||
-        (use !== undefined && use !== 'sig')) {
-      throw new DOMException('Invalid HMAC JSON Web Key.', 'DataError');
+    if (kty !== 'oct' || typeof encoded !== 'string' || encoded.length === 0) {
+      throw new DOMException('Invalid secret JSON Web Key.', 'DataError');
     }
 
     let decoded;
@@ -5574,7 +5578,7 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
     if (Uint8ArrayToBase64(decoded, base64UrlOptions) !== encoded) {
       throw new DOMException('Invalid base64url key.', 'DataError');
     }
-    return { __proto__: null, bytes: typedArrayBuffer(decoded), alg, ext,
+    return { __proto__: null, bytes: typedArrayBuffer(decoded), alg, ext, use,
              allowed: ops === undefined ? undefined : allowed };
   }
 
@@ -5582,12 +5586,14 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
     return sign && verify ? ['sign', 'verify'] : [sign ? 'sign' : 'verify'];
   }
 
-  function makeHmacKey(algorithm, extractable, usages, data, jwk) {
+  function makeSecretKey(algorithm, extractable, usages, data, jwk) {
     if (!isObject(usages)) {
       throw typeError('Expected an iterable of key usages.');
     }
     let sign = false;
     let verify = false;
+    let encrypt = false;
+    let decrypt = false;
     let invalidUsage = false;
     for (const item of usages) {
       const usage = `${item}`;
@@ -5595,7 +5601,11 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
         sign = true;
       } else if (usage === 'verify') {
         verify = true;
-      } else if (usage === 'encrypt' || usage === 'decrypt' || usage === 'deriveKey' ||
+      } else if (usage === 'encrypt') {
+        encrypt = true;
+      } else if (usage === 'decrypt') {
+        decrypt = true;
+      } else if (usage === 'deriveKey' ||
                  usage === 'deriveBits' || usage === 'wrapKey' || usage === 'unwrapKey') {
         invalidUsage = true;
       } else {
@@ -5608,7 +5618,42 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
     if (!generating) {
       bytes = jwk === undefined ? copyKey(data) : jwk.bytes;
     }
-    requireHmac(algorithm);
+    if (secretAlgorithm(algorithm) === 'AES-GCM') {
+      if (invalidUsage || sign || verify || (!encrypt && !decrypt)) {
+        throw new DOMException('Expected encrypt or decrypt usage.', 'SyntaxError');
+      }
+      let length;
+      if (generating) {
+        length = MathTrunc(+algorithm.length);
+        if (!(length >= 0 && length <= 65535)) {
+          throw typeError('Expected an AES key length.');
+        }
+      } else {
+        length = bufferLength(bytes) * 8;
+      }
+      if (length !== 128 && length !== 192 && length !== 256) {
+        throw new DOMException('Invalid AES key length.', generating ? 'OperationError' : 'DataError');
+      }
+      const alg = `A${length}GCM`;
+      if (jwk !== undefined && ((jwk.use !== undefined && jwk.use !== 'enc') ||
+          (jwk.alg !== undefined && jwk.alg !== alg) || (jwk.ext !== undefined && !jwk.ext && extractable) ||
+          (jwk.allowed !== undefined && ((encrypt && !jwk.allowed.encrypt) || (decrypt && !jwk.allowed.decrypt))))) {
+        throw new DOMException('Incompatible AES key parameters.', 'DataError');
+      }
+      if (generating) {
+        bytes = generateKeyBytes(length / 8);
+        if (bytes === null) {
+          throw new DOMException('Key generation failed.', 'OperationError');
+        }
+      }
+      const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
+      WeakMapSet(cryptoKeys, key, {
+        __proto__: null, bytes, alg, encrypt, decrypt, type: 'secret', extractable: !!extractable,
+        algorithm: { name: 'AES-GCM', length },
+        usages: ObjectFreeze(aesUsages(encrypt, decrypt)),
+      });
+      return key;
+    }
     const hashValue = isObject(algorithm) ? algorithm.hash : undefined;
     if (hashValue === undefined) {
       throw typeError('HMAC requires a hash.');
@@ -5621,12 +5666,13 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
     if (!(length >= 0 && length <= 0xFFFFFFFF)) {
       throw typeError('Invalid HMAC key length.');
     }
-    if (invalidUsage || (!sign && !verify)) {
+    if (invalidUsage || encrypt || decrypt || (!sign && !verify)) {
       throw new DOMException('Expected sign or verify usage.', 'SyntaxError');
     }
     if (jwk !== undefined) {
       const allowed = jwk.allowed;
-      if ((jwk.alg !== undefined && jwk.alg !== hmacJwkNames[hash]) ||
+      if ((jwk.use !== undefined && jwk.use !== 'sig') ||
+          (jwk.alg !== undefined && jwk.alg !== hmacJwkNames[hash]) ||
           (jwk.ext !== undefined && !jwk.ext && extractable) ||
           (allowed !== undefined && ((sign && !allowed.sign) || (verify && !allowed.verify)))) {
         throw new DOMException('Incompatible HMAC key parameters.', 'DataError');
@@ -5646,7 +5692,8 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
 
     if (length % 8 !== 0) {
       const view = new Uint8ArrayCtor(bytes);
-      view[MathTrunc(length / 8)] &= 0xFF << (8 - length % 8);
+)FORGEJS",
+R"FORGEJS(      view[MathTrunc(length / 8)] &= 0xFF << (8 - length % 8);
     }
 
     const key = createPlatformObject(CryptoKey.prototype, kPlatformObject);
@@ -5658,13 +5705,53 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
     return key;
   }
 
+  function aesUsages(encrypt, decrypt) {
+    return encrypt && decrypt ? ['encrypt', 'decrypt'] : [encrypt ? 'encrypt' : 'decrypt'];
+  }
+
+  const emptyAad = new Uint8ArrayCtor(0);
+
+  function aesOperation(operation, algorithm, key, data) {
+    const record = WeakMapGet(cryptoKeys, key);
+    if (record === undefined || !isBufferSource(data)) {
+      throw typeError('Expected a CryptoKey and a buffer source.');
+    }
+    if (secretAlgorithm(algorithm) !== 'AES-GCM') {
+      throw new DOMException('Unsupported cipher.', 'NotSupportedError');
+    }
+    const aad = algorithm.additionalData;
+    const iv = algorithm.iv;
+    if (!isBufferSource(iv) || (aad !== undefined && !isBufferSource(aad))) {
+      throw typeError('Expected buffer sources for iv and additionalData.');
+    }
+    const requested = algorithm.tagLength;
+    const bits = requested === undefined ? 128 : MathTrunc(+requested);
+    if (!(bits >= 0 && bits <= 255)) {
+      throw typeError('Invalid tag length.');
+    }
+    if (!record[operation]) {
+      throw new DOMException('Key usage disallows this operation.', 'InvalidAccessError');
+    }
+    if (bits < 96 || bits > 128 || bits % 8 !== 0) {
+      throw new DOMException('Unsupported AES-GCM tag length.', 'OperationError');
+    }
+    const result = nativeAesGcm(operation === 'decrypt', record.bytes, iv,
+                                aad === undefined ? emptyAad : aad, data, bits / 8);
+    if (result === null) {
+      throw new DOMException('AES-GCM operation failed.', 'OperationError');
+    }
+    return result;
+  }
+
   function hmacOperation(operation, algorithm, key, data, signature) {
     const record = WeakMapGet(cryptoKeys, key);
     if (record === undefined || !isBufferSource(data) ||
         (operation === 'verify' && !isBufferSource(signature))) {
       throw typeError('Expected an HMAC key and buffer sources.');
     }
-    requireHmac(algorithm);
+    if (secretAlgorithm(algorithm) !== 'HMAC') {
+      throw new DOMException('Unsupported signature algorithm.', 'NotSupportedError');
+    }
     if (!record[operation]) {
       throw new DOMException('Key usage disallows this operation.', 'InvalidAccessError');
     }
@@ -5697,8 +5784,7 @@ R"FORGEJS(  // the Web Cryptography API resolves its promises.
 
   class SubtleCrypto {
     constructor() {
-)FORGEJS",
-R"FORGEJS(      throw typeError('Illegal constructor.');
+      throw typeError('Illegal constructor.');
     }
 
     digest(algorithm, data) {
@@ -5727,13 +5813,23 @@ R"FORGEJS(      throw typeError('Illegal constructor.');
     }
 
     encrypt(algorithm, key, data) {
-      return this === subtleObject ? notYetSupported('encrypt', arguments.length, 3)
-        : subtleNotBranded('encrypt', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('encrypt', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 3, 'SubtleCrypto.encrypt');
+        return aesOperation('encrypt', algorithm, key, data);
+      });
     }
 
     decrypt(algorithm, key, data) {
-      return this === subtleObject ? notYetSupported('decrypt', arguments.length, 3)
-        : subtleNotBranded('decrypt', this, arguments);
+      if (this !== subtleObject) {
+        return subtleNotBranded('decrypt', this, arguments);
+      }
+      return settleInTask(() => {
+        requireArguments(arguments.length, 3, 'SubtleCrypto.decrypt');
+        return aesOperation('decrypt', algorithm, key, data);
+      });
     }
 
     sign(algorithm, key, data) {
@@ -5762,7 +5858,7 @@ R"FORGEJS(      throw typeError('Illegal constructor.');
       }
       return settleInTask(() => {
         requireArguments(arguments.length, 3, 'SubtleCrypto.generateKey');
-        return makeHmacKey(algorithm, extractable, keyUsages);
+        return makeSecretKey(algorithm, extractable, keyUsages);
       });
     }
 
@@ -5784,7 +5880,7 @@ R"FORGEJS(      throw typeError('Illegal constructor.');
         requireArguments(arguments.length, 5, 'SubtleCrypto.importKey');
         const encoding = `${format}`;
         if (encoding === 'jwk') {
-          return makeHmacKey(algorithm, extractable, keyUsages, undefined, readHmacJwk(keyData));
+          return makeSecretKey(algorithm, extractable, keyUsages, undefined, readSecretJwk(keyData));
         }
         if (encoding !== 'raw') {
           throw new DOMException('Unsupported key format.', 'NotSupportedError');
@@ -5792,7 +5888,7 @@ R"FORGEJS(      throw typeError('Illegal constructor.');
         if (!isBufferSource(keyData)) {
           throw typeError('Expected raw key bytes.');
         }
-        return makeHmacKey(algorithm, extractable, keyUsages, keyData);
+        return makeSecretKey(algorithm, extractable, keyUsages, keyData);
       });
     }
 
@@ -5812,8 +5908,10 @@ R"FORGEJS(      throw typeError('Illegal constructor.');
         }
         if (encoding === 'jwk') {
           return {
-            kty: 'oct', alg: hmacJwkNames[record.hash], ext: true,
-            key_ops: hmacUsages(record.sign, record.verify),
+)FORGEJS",
+R"FORGEJS(            kty: 'oct', alg: record.alg ?? hmacJwkNames[record.hash], ext: true,
+            key_ops: record.alg === undefined ? hmacUsages(record.sign, record.verify)
+                                               : aesUsages(record.encrypt, record.decrypt),
             k: Uint8ArrayToBase64(new Uint8ArrayCtor(record.bytes), base64UrlOptions),
           };
         }
@@ -5930,8 +6028,7 @@ R"FORGEJS(      throw typeError('Illegal constructor.');
 
   // ------------------------------------------------------------------
   // Uncaught errors and rejections, called by C++ (WebApis.cpp) in the
-)FORGEJS",
-R"FORGEJS(  // program's realm only: packages never see or cancel these events.
+  // program's realm only: packages never see or cancel these events.
   // ------------------------------------------------------------------
 
   // `new ErrorEvent(...)` calls Event through `super()`, that is through

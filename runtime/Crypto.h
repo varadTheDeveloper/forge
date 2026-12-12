@@ -1,7 +1,7 @@
 #pragma once
 
 // Cryptographic primitives for the web APIs (Phase 10.6, PHASE10_DESIGN.md
-// section 10): random bytes and message digests.
+// sections 10 and 11): random bytes, digests, HMAC and AES-GCM.
 //
 // Forge delegates randomness and digests on Windows to the operating
 // system's CNG (bcrypt.dll). On Linux, random bytes come from getrandom().
@@ -51,5 +51,14 @@ bool Digest(
 bool Hmac(Hash hash, const forge::core::u8* key, forge::core::Size keyLength,
           const forge::core::u8* data, forge::core::Size count,
           forge::core::u8* out) noexcept;
+
+/// Windows AES-GCM. Ciphertext includes the trailing authentication tag.
+/// Input and output must be distinct. Output must have exactly the required size.
+[[nodiscard]]
+bool AesGcm(bool decrypt, const forge::core::u8* key, forge::core::Size keyLength,
+            const forge::core::u8* iv, forge::core::Size ivLength,
+            const forge::core::u8* aad, forge::core::Size aadLength,
+            const forge::core::u8* input, forge::core::Size inputLength,
+            forge::core::Size tagLength, forge::core::u8* output, forge::core::Size outputLength) noexcept;
 
 } // namespace forge::runtime::crypto

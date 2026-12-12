@@ -19,7 +19,7 @@ an entry is Ã¢Å“â€¦ only when tests cover it).
 | 10.5 | `URL`, `URLSearchParams` | Section 8. A WHATWG URL parser in portable C++ with IDNA from Forge's own Unicode tables, unit-tested and fuzzed like `runtime/Encoding`, and checked against WPT's URL data. |
 | 10.5.2 | `URLPattern` | Section 9. The pattern compiler in `WebApis.js`, canonicalization through the 10.5 parser. |
 | 10.6 | `performance` (`now`, `timeOrigin`, marks, measures, `PerformanceObserver`), `crypto` (`getRandomValues`, `randomUUID`, `subtle.digest`), `QuotaExceededError` | Section 10. `performance.now()` is coarsened to 0.1 ms (Spectre). Randomness and digests on Windows CNG (BCrypt), never a JS implementation. |
-| 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | Section 11 covers HMAC on CNG. AES and key derivation remain pending. |
+| 10.6.1 | `SubtleCrypto`: HMAC, AES (CTR, CBC, GCM, KW), HKDF, PBKDF2; `CryptoKey`; raw and JWK keys | Section 11 covers HMAC on CNG. AES-GCM is available on Windows. Other AES modes and key derivation remain pending. |
 | 10.6.2 | `SubtleCrypto`: ECDSA, ECDH, RSA (OAEP, PSS, PKCS1 v1.5), Ed25519, X25519; SPKI and PKCS8 keys | On CNG. |
 | 10.7 | `Blob`, `File`, `FormData` | |
 | 10.8 | Streams (13 interfaces), `TextEncoderStream`, `TextDecoderStream`, `CompressionStream`, `DecompressionStream` | Compression on a vendored zlib-compatible library or Windows' own; chosen when 10.8 starts. |
@@ -594,3 +594,13 @@ including mismatches, usage enforcement, and mutation of caller buffers.
 Run `node tests/manual/hmac-interop.mjs path/to/forge.exe` to compare
 220 deterministic cases with Node across SHA block and padding boundaries.
 The test also changes the last byte of each tag and checks for rejection.
+
+### AES-GCM on Windows
+
+Generate or import 128-, 192- or 256-bit keys for encryption and decryption.
+Use a unique 12-byte IV per message under a given key. The Windows CNG path
+supports 12 through 16 tag bytes, defaulting to 16. The output includes the
+tag after the ciphertext. Authentication failure clears the output and
+rejects with OperationError. Shorter tags and other IV lengths are outside
+this implementation. Keys can be exported as raw bytes or JWK if extractable.
+Key wrapping and unwrapping remain pending.

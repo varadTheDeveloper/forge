@@ -121,6 +121,55 @@ bool Hmac(Hash hash, const u8* key, Size keyLength, const u8* data, Size count, 
     return ComputeHash(hash, key, keyLength, data, count, out);
 }
 
+bool AesGcm(bool decrypt, const u8* key, Size keyLength, const u8* iv, Size ivLength,
+            const u8* aad, Size aadLength, const u8* input, Size inputLength,
+            Size tagLength, u8* output, Size outputLength) noexcept
+{
+    if (!key || (keyLength != 16 && keyLength != 24 && keyLength != 32) ||
+        !iv || ivLength != 12 || tagLength < 12 || tagLength > 16 ||
+        (aadLength && !aad) || (inputLength && !input) || (outputLength && !output) ||
+        inputLength > 0xFFFFFFFFu || outputLength > 0xFFFFFFFFu || aadLength > 0xFFFFFFFFu ||
+        (decrypt ? inputLength < tagLength || inputLength - tagLength != outputLength
+                 : outputLength < tagLength || outputLength - tagLength != inputLength))
+    {
+        return false;
+    }
+
+    BCRYPT_KEY_HANDLE handle = nullptr;
+    if (!NtSuccess(BCryptGenerateSymmetricKey(BCRYPT_AES_GCM_ALG_HANDLE, &handle, nullptr, 0,
+                                               const_cast<PUCHAR>(key), static_cast<ULONG>(keyLength), 0)))
+    {
+        return false;
+    }
+
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
+    BCRYPT_INIT_AUTH_MODE_INFO(info);
+    info.pbNonce = const_cast<PUCHAR>(iv);
+    info.cbNonce = static_cast<ULONG>(ivLength);
+    info.pbAuthData = const_cast<PUCHAR>(aad);
+    info.cbAuthData = static_cast<ULONG>(aadLength);
+    info.pbTag = decrypt ? const_cast<PUCHAR>(input + outputLength) : output + inputLength;
+    info.cbTag = static_cast<ULONG>(tagLength);
+
+    // For an empty message CNG authenticates AAD with two null data pointers.
+    const auto length = static_cast<ULONG>(decrypt ? outputLength : inputLength);
+    ULONG written = 0;
+    const auto crypt = decrypt ? BCryptDecrypt : BCryptEncrypt;
+    const NTSTATUS status = crypt(handle, length ? const_cast<PUCHAR>(input) : nullptr,
+                                  length, &info, nullptr, 0, length ? output : nullptr,
+                                  length, &written, 0);
+    BCryptDestroyKey(handle);
+    if (!NtSuccess(status) || written != length)
+    {
+        if (outputLength)
+        {
+            SecureZeroMemory(output, outputLength);
+        }
+        return false;
+    }
+    return true;
+}
+
 #else
 
 bool RandomBytes(u8* out, Size count) noexcept
@@ -147,6 +196,12 @@ bool RandomBytes(u8* out, Size count) noexcept
 }
 
 bool Hmac(Hash, const u8*, Size, const u8*, Size, u8*) noexcept
+{
+    return false;
+}
+
+bool AesGcm(bool, const u8*, Size, const u8*, Size, const u8*, Size,
+            const u8*, Size, Size, u8*, Size) noexcept
 {
     return false;
 }

@@ -777,12 +777,83 @@ promise_test("HMAC snapshots input and protects internal key material", async ()
   await rejectsWith("TypeError", subtle.importKey("raw", bytes, algorithm, true, ["unknown"]), "unknown usage");
 });
 
+promise_test("AES-GCM known answer, exact view boundaries and authentication", async () => {
+  const subtle = crypto.subtle;
+  const source = new Uint8Array(18);
+  const key = await subtle.importKey("raw", source.subarray(1, 17), "aes-gcm", true, ["encrypt", "decrypt"]);
+  source.fill(9);
+  const iv = new Uint8Array(14);
+  const params = { name: "AES-GCM", iv: new DataView(iv.buffer, 1, 12) };
+  const data = new Uint8Array(16);
+  const sealed = subtle.encrypt(params, key, data);
+  data.fill(1);
+  iv.fill(2);
+  const result = new Uint8Array(await sealed);
+  assert_equals(result.toHex(), "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf");
+  iv.fill(0);
+  const open = subtle.decrypt(params, key, result);
+  result[31] ^= 1;
+  assert_equals(new Uint8Array(await open).toHex(), "00".repeat(16));
+  await rejectsWith("OperationError", subtle.decrypt(params, key, result), "corrupted tag");
+  await rejectsWith("OperationError", subtle.decrypt(params, key, new Uint8Array(15)), "missing tag");
+});
+
+promise_test("AES-GCM key sizes, AAD, tag sizes and JWK export", async () => {
+  const subtle = crypto.subtle;
+  for (const length of [128, 192, 256]) {
+    const key = await subtle.generateKey({ name: "AES-GCM", length }, true, ["encrypt", "decrypt"]);
+    assert_equals(key.algorithm.length, length);
+    key.algorithm.name = "HMAC";
+    const jwk = await subtle.exportKey("jwk", key);
+    assert_equals(jwk.alg, `A${length}GCM`);
+    assert_equals(jwk.key_ops.join(), "encrypt,decrypt");
+    const verifier = await subtle.importKey("jwk", jwk, "AES-GCM", false, ["decrypt"]);
+    await rejectsWith("InvalidAccessError", subtle.exportKey("raw", verifier), "nonextractable");
+    for (const tagLength of [96, 104, 112, 120, 128]) {
+      const additionalData = new Uint8Array([1, 2]);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const params = { name: "AES-GCM", iv, tagLength, additionalData };
+      const input = new Uint8Array(tagLength === 96 ? 0 : 7);
+      const ciphertext = await subtle.encrypt(params, key, input);
+      assert_equals(ciphertext.byteLength, input.length + tagLength / 8);
+      assert_equals((await subtle.decrypt(params, verifier, ciphertext)).byteLength, input.length);
+      additionalData[0] ^= 1;
+      await rejectsWith("OperationError", subtle.decrypt(params, verifier, ciphertext), "wrong AAD");
+      await rejectsWith("InvalidAccessError", subtle.encrypt(params, verifier, input), "decrypt only");
+    }
+    for (const invalid of [{ use: "sig" }, { alg: "HS256" }, { key_ops: ["encrypt"] }, { ext: false }]) {
+      await rejectsWith("DataError", subtle.importKey("jwk", { ...jwk, ...invalid },
+                        "AES-GCM", true, ["decrypt"]), "bad JWK");
+    }
+  }
+});
+
+promise_test("AES-GCM rejects bad parameters and incompatible keys", async () => {
+  const subtle = crypto.subtle;
+  const data = new Uint8Array(16);
+  const params = { name: "AES-GCM", iv: new Uint8Array(12) };
+  const key = await subtle.importKey("raw", data, params, false, ["encrypt"]);
+  const mac = await subtle.importKey("raw", data, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  await rejectsWith("InvalidAccessError", subtle.encrypt(params, mac, data), "wrong key");
+  await rejectsWith("InvalidAccessError", subtle.sign("HMAC", key, data), "wrong signing key");
+  await rejectsWith("TypeError", subtle.encrypt("AES-GCM", key, data), "missing IV");
+  await rejectsWith("TypeError", subtle.encrypt(params, {}, data), "fake key");
+  await rejectsWith("OperationError", subtle.encrypt({ ...params, tagLength: 99 }, key, data), "tag size");
+  await rejectsWith("OperationError", subtle.encrypt({ ...params, iv: data.subarray(0, 0) }, key, data), "IV");
+  await rejectsWith("DataError", subtle.importKey("raw", data.subarray(1), params, false, ["encrypt"]), "size");
+  await rejectsWith("SyntaxError", subtle.importKey("raw", data, params, false, ["sign"]), "usage");
+  await rejectsWith("OperationError", subtle.generateKey({ ...params, length: 160 }, true, ["encrypt"]), "size");
+  for (const method of ["encrypt", "decrypt", "generateKey"]) {
+    await rejectsWith("TypeError", subtle[method](), method);
+    await rejectsWith("TypeError", subtle[method].call({}), method);
+  }
+});
+
 promise_test("the other SubtleCrypto operations are not supported yet", async () => {
   const key = {};
   const data = new Uint8Array(1);
   const calls = [
-    ["encrypt", ["AES-GCM", key, data], 3], ["decrypt", ["AES-GCM", key, data], 3],
-    ["generateKey", ["AES-GCM", false, ["encrypt"]], 3], ["deriveKey", ["HKDF", key, "AES-GCM", false, []], 5],
+    ["deriveKey", ["HKDF", key, "AES-GCM", false, []], 5],
     ["deriveBits", ["HKDF", key, 256], 2],
     ["wrapKey", ["raw", key, key, "AES-KW"], 4],
     ["unwrapKey", ["raw", data, key, "AES-KW", "AES-GCM", false, []], 7],

@@ -2047,6 +2047,60 @@ bool NativeGenerateKeyBytes(JSContext* cx, unsigned argc, JS::Value* vp)
     return true;
 }
 
+// aesGcm(decrypt, key, iv, additionalData, data, tagBytes). Only publish
+// the result after CNG authenticates it. No JS pointers survive allocation.
+bool NativeAesGcm(JSContext* cx, unsigned argc, JS::Value* vp)
+{
+    JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+    if (argc != 6 || !args[0].isBoolean() || !args[1].isObject() ||
+        !args[2].isObject() || !args[3].isObject() || !args[4].isObject() ||
+        !args[5].isInt32() || args[5].toInt32() < 12 || args[5].toInt32() > 16)
+    {
+        return Misuse(cx, "aesGcm");
+    }
+
+    const bool decrypt = args[0].toBoolean();
+    const size_t tag = static_cast<size_t>(args[5].toInt32());
+    const u8* data = nullptr;
+    size_t length = 0;
+    if (!BufferSourceBytes(&args[4].toObject(), &data, &length) ||
+        (decrypt ? length < tag || length > 0xFFFFFFFFu : length > 0xFFFFFFFFu - tag))
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    const size_t resultLength = decrypt ? length - tag : length + tag;
+    JS::RootedObject result(cx, JS::NewArrayBuffer(cx, resultLength));
+    if (!result)
+    {
+        return false;
+    }
+
+    JS::AutoCheckCannotGC nogc;
+    const u8* key = nullptr;
+    const u8* iv = nullptr;
+    const u8* aad = nullptr;
+    size_t keyLength = 0;
+    size_t ivLength = 0;
+    size_t aadLength = 0;
+    bool shared = false;
+    u8* output = JS::GetArrayBufferData(result, &shared, nogc);
+    if (!BufferSourceBytes(&args[1].toObject(), &key, &keyLength) ||
+        !BufferSourceBytes(&args[2].toObject(), &iv, &ivLength) ||
+        !BufferSourceBytes(&args[3].toObject(), &aad, &aadLength) ||
+        !BufferSourceBytes(&args[4].toObject(), &data, &length) ||
+        !crypto::AesGcm(decrypt, key, keyLength, iv, ivLength, aad, aadLength,
+                        data, length, tag, output, resultLength))
+    {
+        args.rval().setNull();
+        return true;
+    }
+
+    args.rval().setObject(*result);
+    return true;
+}
+
 // hmac(hash, key, data[, signature]) returns a tag or a verification result.
 bool NativeHmac(JSContext* cx, unsigned argc, JS::Value* vp)
 {
@@ -2141,6 +2195,7 @@ const JSFunctionSpec kNatives[] = {
     JS_FN("digest", NativeDigest, 2, 0),
     JS_FN("copyKey", NativeCopyKey, 1, 0),
     JS_FN("generateKeyBytes", NativeGenerateKeyBytes, 1, 0),
+    JS_FN("aesGcm", NativeAesGcm, 6, 0),
     JS_FN("hmac", NativeHmac, 3, 0),
     JS_FS_END,
 };
