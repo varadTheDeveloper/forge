@@ -62,31 +62,12 @@ Forge targets the [WinterTC Minimum Common Web API](https://min-common-api.propo
 
 ## Benchmarks
 
-Median of 7 runs, 2026-11-10, on an AMD Ryzen 5 5600X with Windows 11. Forge v0.1.0 on SpiderMonkey ESR 153, Bun 1.3.14, Node 24.11.1.
-
-**Startup** (run a one-line script): Forge **15 ms**, Bun 40 ms, Node 43 ms.
-
-**Work time**, measured inside each script, so startup is not included. Lower is better.
-
-| Benchmark | Forge | Bun | Node | Winner |
-|-----------|------:|----:|-----:|:------:|
-| JSON (200k round trips) | 361 ms | **209 ms** | 286 ms | 🥇 Bun |
-| Loop (`fib(36)`) | 131 ms | **82 ms** | 129 ms | 🥇 Bun |
-| Timers (100k) | 40 ms | 43 ms | **35 ms** | 🥇 Node |
-| Microtasks (1M) | 122 ms | **54 ms** | 254 ms | 🥇 Bun |
-| Promise chains (1M steps) | 246 ms | 60 ms | **32 ms** | 🥇 Node |
-| Filesystem, sync | **1,609 ms** | 1,908 ms | 1,674 ms | 🥇 Forge |
-| Filesystem, async | **1,683 ms** | 1,946 ms | 2,050 ms | 🥇 Forge |
-
-Forge is a much smaller runtime than Bun or Node today, which is part of why it starts faster. These numbers were measured before Kavach's permission checks were added (Phase 8.2 and 8.3); the filesystem results will be re-measured. Full results and method: [Forge_Benchmark_Report.md](Forge_Benchmark_Report.md).
-
-**Current Highlights**
-
-- 🚀 Fast startup
-- 📁 Fastest filesystem API here, sync and async
-- ⏱️ Timers level with Bun and Node
-- ⚡ Microtasks ahead of Node, behind Bun
-- 🎯 Promise chains are the primary optimization target
+The [12 December 2026 benchmark report](Forge_Benchmark_Report.md) compares
+Forge with Node 26.15.0 and Bun 1.4.5 on Windows. In seven measured runs,
+Forge used the smallest idle working set (16.36 MiB) and had the lowest
+median time for 128 SHA-256 digests of 64 KiB (4.3 ms). Bun started fastest. Forge now dispatches the 100,000-timer
+workload in 52 ms, down from 7,334 ms in the same-day baseline.
+The report includes the measurements, limitations and follow-up changes.
 
 ---
 

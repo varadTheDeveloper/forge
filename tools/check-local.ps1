@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Run Forge's offline checks on an existing Windows development machine.
-  Requires PowerShell 7, Node 24, cached TypeScript 5.9.3 and Python.
+  Requires PowerShell 7, Node 24 or newer, cached TypeScript 5.9.3 and Python.
   -Build uses the pinned local engine and the runtime suite.
   -Core includes the independent MSVC tests.
 #>

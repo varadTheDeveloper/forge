@@ -116,7 +116,7 @@ async function runCases() {
   return results;
 }
 
-if (process.versions.node.split('.')[0] !== '24') throw new Error('Requires Node.js v24');
+if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Requires Node.js 24 or newer');
 if (process.argv.length !== 3) throw new Error('Usage: node response-interop.mjs <path-to-forge.exe>');
 const forge = resolve(process.argv[2]);
 const dir = mkdtempSync(join(tmpdir(), 'forge-response-'));

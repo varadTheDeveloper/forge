@@ -1,15 +1,105 @@
 # Forge Benchmark Report
 
-Forge compared with Bun and Node on one Windows x64 machine. The most recent
-results come first; older runs are kept at the end as history.
+## Windows results, 12 December 2026
 
-**How to read these numbers.** Every script is a small, synthetic workload.
-They show where Forge stands on a few specific operations, not how fast a
-real application would be. Forge is also a much smaller runtime than Bun or
-Node today (no module loader, no console object, almost no web APIs), which
-is part of why it starts faster.
+Seven measured rounds on the same machine, with Forge built from
+`00e7e73`, Node 26.15.0 and Bun 1.4.5. Lower medians are highlighted.
+Both runs used the method below. [Optimized samples](bench/results/2026-12-12-optimized.csv)
+and [baseline samples](bench/results/2026-12-12-local.csv) include process CPU time.
 
-## Current results (2026-11-10, second run): work time measured in each script
+| Workload | Unit | Forge | Node | Bun |
+|---|---|---:|---:|---:|
+| Startup through exit | ms | 45.78 | 56.89 | **28.95** |
+| Idle working set | MiB | **16.36** | 33.91 | 18.99 |
+| Fibonacci (36) | ms | 158.0 | 126.0 | **86.0** |
+| JSON, 200,000 round trips | ms | 361.0 | 139.0 | **121.0** |
+| 1 million microtasks | ms | 125.0 | 122.0 | **57.0** |
+| 1 million promise steps | ms | 251.0 | **30.0** | 50.0 |
+| 100,000 timers | ms | 52.0 | **31.0** | 38.0 |
+| JSON roundtrip 256 records x128 | ms | 31.4 | 19.7 | **12.97** |
+| SHA-256 64 KiB x128 | ms | **4.3** | 7.02 | 6.22 |
+| ReadableStream 4096 chunks x64 B | ms | 4.5 | 0.9 | **0.52** |
+| URL parse + searchParams x10000 | ms | 82.2 | **8.12** | 9.79 |
+| Request + Response arrayBuffer 4 KiB each x512 | ms | 19.5 | 12.34 | **1.46** |
+| Filesystem, sync | ms | 2245.0 | 1631.0 | **1603.0** |
+| Filesystem, async | ms | 2383.0 | 1769.0 | **1760.0** |
+
+### What changed
+
+For 100,000 zero-delay timers, Forge dropped from 7,334 ms to 52 ms
+(about 141 times faster). The old scheduler scanned all pending entries
+after each callback. A binary heap now selects the next timer by deadline
+and registration order. Repeating timers wait until the next sweep.
+Cancellation still searches by ID in linear time. The timer result covers
+registration and dispatch, not cancellation-heavy applications.
+
+Forge had the lowest sampled idle working set and SHA-256 time here.
+Node led on promise chains, timers and URLs with search parameters.
+Bun led on startup, both filesystem tests and the other measured workloads.
+The idle measurement includes shared pages. The API cases use local data
+only. HTTP server throughput and concurrent network requests remain unmeasured.
+
+To check the sample set and regenerate the table, use the following commands.
+
+```powershell
+./bench/summarize-local.ps1 -InputFile bench/results/2026-12-12-optimized.csv
+./bench/test-summary.ps1
+```
+
+## Windows baseline, 12 December 2026
+
+The [raw samples](bench/results/2026-12-12-local.csv) compare Forge 0.1.0
+at `5731173` (SpiderMonkey ESR 153), Node 26.15.0 and Bun 1.4.5. This is
+the baseline before the URL and timer changes. Windows build 26300, AMD
+Ryzen 5 5600X, 32 GB RAM. No network requests were made.
+
+Run in PowerShell 7 with a fresh output filename.
+
+```powershell
+./bench/compare-local.ps1 -ForgePath ../build/bin/forge.exe -OutputFile ../build/local.csv -Rounds 7
+```
+
+Each case ran once to warm the file cache and seven more times in fresh
+processes. The first runtime rotated each round. Every sample had to match
+the same output or checksum across engines. Values below are medians.
+Startup includes process creation, a tiny script, output and exit. Idle
+memory is the Windows working set 150 ms after a ready signal. It includes
+shared pages. All other times exclude startup. Synthetic workloads can
+identify bottlenecks but cannot predict whole-application performance.
+
+| Workload | Forge | Node | Bun |
+|---|---:|---:|---:|
+| startup (ms) | 44.37 | 56.89 | 28.97 |
+| Idle working set (MiB) | 16.44 | 33.96 | 18.98 |
+| loop-bench (ms) | 157.0 | 124.0 | 88.0 |
+| json-bench (ms) | 367.0 | 136.0 | 120.0 |
+| microtask-bench (ms) | 126.0 | 118.0 | 56.0 |
+| promise-chain-bench (ms) | 251.0 | 30.0 | 50.0 |
+| timer-bench (ms) | 7334.0 | 31.0 | 37.0 |
+| JSON roundtrip 256 records x128 (ms) | 31.8 | 19.11 | 13.12 |
+| SHA-256 64 KiB x128 (ms) | 4.2 | 6.73 | 6.08 |
+| ReadableStream 4096 chunks x64 B (ms) | 4.4 | 0.77 | 0.52 |
+| URL parse + searchParams x10000 (ms) | 86.0 | 8.06 | 9.63 |
+| Request + Response arrayBuffer 4 KiB each x512 (ms) | 20.0 | 11.72 | 1.19 |
+| fs-bench (ms) | 2206.0 | 1616.0 | 1578.0 |
+| fs-async-bench (ms) | 2336.0 | 1739.0 | 1740.0 |
+
+The five Web API cases share one process and each performs two internal
+warm-ups. The CSV repeats the same whole-process CPU measurement on those
+five rows. Count it once per runtime and round. The filesystem cases use
+2,000 write/read pairs and 100 batches of extra operations in a temporary
+directory. Forge had read and write access only to the matching scratch
+folder. The two other runtimes used their standard filesystem APIs.
+
+### URL follow-up
+
+Nine alternating runs per Forge build measured 10,000 URLs per sample
+after two warm-ups. With [query parameters left unread](bench/results/2026-12-12-url.csv)
+the median fell from 80.9 ms to 47.8 ms at `0bd39d6`. Reading the parameters
+gave 79.3 ms and 77.8 ms. The smaller difference is within run-to-run variation.
+Both builds produced matching checksums.
+
+## Historical results (2026-11-10, second run): work time measured in each script
 
 Run by the user with `bench\run-benchmarks.ps1` (7 timed runs after one
 warm-up). Raw data: `bench/results/2026-11-10_190436.csv`, environment in
